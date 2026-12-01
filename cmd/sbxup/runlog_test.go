@@ -289,3 +289,33 @@ func captureStdout(t *testing.T, fn func()) string {
 	n, _ := r.Read(b)
 	return string(b[:n])
 }
+
+func TestSessionExitStatusIsNotAnError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs sh")
+	}
+	// What leaving Claude Code looks like to sbxup: `sbx run` exits with status 1.
+	err := sessionExit(exec.Command("sh", "-c", "exit 1").Run())
+	if code, report := exitCode(err); code != 1 || report {
+		t.Fatalf("exit 1 of the session: code %d, reported %v", code, report)
+	}
+	if code, report := exitCode(sessionExit(exec.Command("sh", "-c", "exit 130").Run())); code != 130 || report {
+		t.Fatalf("exit 130: code %d, reported %v", code, report)
+	}
+	if code, report := exitCode(sessionExit(nil)); code != 0 || report {
+		t.Fatalf("success: code %d, reported %v", code, report)
+	}
+	// sbx missing, or any failure of sbxup itself, is still an error.
+	if code, report := exitCode(sessionExit(exec.Command("no-such-sbx-binary").Run())); code != 1 || !report {
+		t.Fatalf("missing sbx: code %d, reported %v", code, report)
+	}
+	if code, report := exitCode(errors.New("config file not found")); code != 1 || !report {
+		t.Fatalf("sbxup error: code %d, reported %v", code, report)
+	}
+
+	read := withRunLog(t)
+	closeRunLog(&sessionError{code: 1})
+	if text := read(); !strings.Contains(text, "exit: ok, the session ended with exit status 1") {
+		t.Fatalf("log:\n%s", text)
+	}
+}

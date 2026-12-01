@@ -6,8 +6,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -234,16 +236,49 @@ func errorf(format string, a ...any) {
 	logf("ERROR: "+format, a...)
 }
 
+// sessionError is the exit status of the interactive session sbxup handed over to (`sbx run`, the shell of
+// --exec). It is the agent's or the shell's own status (leaving Claude Code gives 1), not a failure of
+// sbxup, so main passes it on without an ERROR line; sbx has already printed whatever went wrong.
+type sessionError struct{ code int }
+
+func (e *sessionError) Error() string {
+	return fmt.Sprintf("the session ended with exit status %d", e.code)
+}
+
+// sessionExit turns the exit status of an interactive sbx command into a sessionError; any other error
+// (sbx not found, not started) stays an error.
+func sessionExit(err error) error {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ee.ExitCode() > 0 {
+		return &sessionError{code: ee.ExitCode()}
+	}
+	return err
+}
+
+// exitCode is what main exits with, and whether it reports err as an error.
+func exitCode(err error) (code int, report bool) {
+	var se *sessionError
+	switch {
+	case err == nil:
+		return 0, false
+	case errors.As(err, &se):
+		return se.code, false
+	default:
+		return 1, true
+	}
+}
+
 func main() {
 	err := run(os.Args[1:])
 	closeRunLog(err)
-	if err != nil {
+	code, report := exitCode(err)
+	if report {
 		fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
 		if p := runLogPath(); p != "" {
 			fmt.Fprintf(os.Stderr, "Log: %s\n", p)
 		}
-		os.Exit(1)
 	}
+	os.Exit(code)
 }
 
 func run(argv []string) error {
@@ -465,11 +500,11 @@ func run(argv []string) error {
 	}
 
 	if fresh {
-		return runSbx(append([]string{"run", "--name", existing}, runExtra...)...)
+		return sessionExit(runSbx(append([]string{"run", "--name", existing}, runExtra...)...))
 	}
 	// Resume an existing sandbox rather than failing on "already exists".
 	fmt.Printf("Resuming existing sandbox: %s\n", existing)
-	return runSbx("run", "--name", existing)
+	return sessionExit(runSbx("run", "--name", existing))
 }
 
 // initFlow writes a config, preferring one wired to a template from the latest templates-v*

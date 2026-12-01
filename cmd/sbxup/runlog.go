@@ -45,6 +45,7 @@ type runLog struct {
 	f        *os.File
 	path     string
 	dir      string // the directory of logs this run prunes; "" for --log-file
+	closed   bool   // closeRunLog ran: later lines are dropped, a second close does nothing
 	explicit string
 }
 
@@ -169,9 +170,19 @@ func closeRunLog(err error) {
 	if l == nil {
 		return
 	}
-	if err != nil {
+	l.mu.Lock()
+	closed := l.closed
+	l.mu.Unlock()
+	if closed {
+		return
+	}
+	var se *sessionError
+	switch {
+	case errors.As(err, &se):
+		logf("exit: ok, the session ended with exit status %d", se.code)
+	case err != nil:
 		logf("exit: error: %v", err)
-	} else {
+	default:
 		logf("exit: ok")
 	}
 	openRunLog("")
@@ -181,6 +192,7 @@ func closeRunLog(err error) {
 		_ = l.f.Close()
 		l.f = nil
 	}
+	l.closed = true
 }
 
 // runLogPath is the file of this run's log, or "".
@@ -232,6 +244,9 @@ func logf(format string, a ...any) {
 	line = strings.ReplaceAll(strings.TrimRight(line, "\n"), "\n", "\n    ") + "\n"
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.closed {
+		return
+	}
 	if l.f != nil {
 		_, _ = l.f.WriteString(line)
 	} else {

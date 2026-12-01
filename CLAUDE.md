@@ -475,8 +475,13 @@ sbxup runs or the order of it. Things worth keeping in mind:
   it when it reached `stepMinShown` (1 s). Steps are placed only where an sbx call really happens (start,
   hidden-directory check, restrictions, alt+v, git author, skills import, GitHub token), never on a path
   that a record makes free, and never under `--dry-run`.
-- **Not yet verified on a host**, and the timings it exists to collect (cold vs. warm resume) are still to
-  be recorded in SBXT-026.
+- **The session's exit status is not an error.** `sbx run` (and the shell of `--exec`) exits with the agent's
+  status: leaving Claude Code gives 1 (seen on a host). `sessionExit` turns an `*exec.ExitError` from these
+  calls into a `sessionError`, and `main` exits with that code without `ERROR:` or the log path; the log
+  says `exit: ok, the session ended with exit status N`. sbx not found, `sbx create` failing and every
+  error of sbxup itself still print `ERROR:`.
+- **Verified on a Windows host** (2026-12-01, sbx 0.55.0): per-step timings in SBXT-026 (`logs/lg1`). The
+  cold case (after a host reboot) is still to be recorded.
 
 ## Local Templates Without Docker Hub
 

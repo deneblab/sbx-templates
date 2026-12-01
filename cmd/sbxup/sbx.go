@@ -293,5 +293,5 @@ func execCmd(sandbox string, dryRun bool) error {
 		return nil
 	}
 	fmt.Printf("Exec into: %s\n", target)
-	return runSbx("exec", "-it", target, "bash")
+	return sessionExit(runSbx("exec", "-it", target, "bash"))
 }
