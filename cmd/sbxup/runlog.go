@@ -371,6 +371,38 @@ func newHTTPClient() *http.Client {
 // stepMinShown is how long a step must take before its duration is printed.
 var stepMinShown = time.Second
 
+// slowStep is how long a step may take before sbxup adds sbx's own log to the run log (SBXT-026): the run
+// log says how long sbx took, the daemon's log says what it was doing meanwhile.
+var slowStep = 15 * time.Second
+
+const daemonLogLines = "100"
+
+// sbxDaemonLogs reads the last lines of the sbx daemon's log (`sbx daemon logs`, sbx 0.55+). A variable
+// for tests. Not through outputOf: its output is kept whole here, not trimmed to maxLoggedOutput.
+var sbxDaemonLogs = func() ([]byte, error) {
+	return exec.Command("sbx", "daemon", "logs", "--tail", daemonLogLines).Output()
+}
+
+// logDaemonAfterSlow adds the daemon's last log lines to the run log when what just ended took slowStep or
+// longer. Only with a run log and sbx 0.55+; nothing is printed on the screen, and a failure is a log line.
+func logDaemonAfterSlow(what string, d time.Duration) {
+	if curLog == nil || d < slowStep || !sbxAtLeast([3]int{0, 55, 0}) {
+		return
+	}
+	started := logNow()
+	out, err := sbxDaemonLogs()
+	if err != nil {
+		logf("sbx daemon logs after %q (%.1fs): %v", what, d.Seconds(), err)
+		return
+	}
+	s := strings.TrimSpace(string(out))
+	if len(s) > 32<<10 {
+		s = "…" + s[len(s)-32<<10:]
+	}
+	logf("sbx daemon logs --tail %s after %q took %.1fs (read in %.3fs):\n%s", daemonLogLines, what, d.Seconds(),
+		logNow().Sub(started).Seconds(), s)
+}
+
 // step prints what sbxup is about to do, so a slow step is not a frozen screen, and returns the
 // function that ends it: it logs the duration and, when the step took stepMinShown or longer, prints it.
 func step(label string) func() {
@@ -383,5 +415,6 @@ func step(label string) func() {
 		if d >= stepMinShown {
 			fmt.Printf("%s: done (%.1fs)\n", label, d.Seconds())
 		}
+		logDaemonAfterSlow(label, d)
 	}
 }

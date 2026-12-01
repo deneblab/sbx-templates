@@ -475,6 +475,12 @@ sbxup runs or the order of it. Things worth keeping in mind:
   it when it reached `stepMinShown` (1 s). Steps are placed only where an sbx call really happens (start,
   hidden-directory check, restrictions, alt+v, git author, skills import, GitHub token), never on a path
   that a record makes free, and never under `--dry-run`.
+- **sbx's own log after a slow step.** When a step (or `sbx create`) took `slowStep` (15 s) or longer and
+  `checkSbxVersion` read 0.55 or newer (`sbxAtLeast`), `logDaemonAfterSlow` appends the last 100 lines of
+  `sbx daemon logs` to the run log: ours says how long sbx took, the daemon's says what it was doing. Nothing
+  is printed; an older or unknown sbx, a fast step or no run log costs no call. The lines go through `logf`,
+  so they are redacted too. Seam: `sbxDaemonLogs`. **Not yet verified on a host**: the real output of
+  `sbx daemon logs`.
 - **The session's exit status is not an error.** `sbx run` (and the shell of `--exec`) exits with the agent's
   status: leaving Claude Code gives 1 (seen on a host). `sessionExit` turns an `*exec.ExitError` from these
   calls into a `sessionError`, and `main` exits with that code without `ERROR:` or the log path; the log

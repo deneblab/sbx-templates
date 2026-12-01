@@ -452,7 +452,10 @@ func run(argv []string) error {
 			fmt.Printf("[dry-run] sbx %s\n", strings.Join(append([]string{"run", "--name", sandbox}, runExtra...), " "))
 			return nil
 		}
-		if err := runSbx(args...); err != nil {
+		started := logNow()
+		err := runSbx(args...)
+		logDaemonAfterSlow("sbx create", logNow().Sub(started))
+		if err != nil {
 			return fmt.Errorf("sbx create failed: %w", err)
 		}
 		existing, fresh = sandbox, true

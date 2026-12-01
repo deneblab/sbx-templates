@@ -12,6 +12,15 @@ import (
 // minSbx is the oldest sbx that sbxup supports.
 var minSbx = [3]int{0, 53, 0}
 
+// sbxVersionSeen is the version checkSbxVersion read; zero when it could not tell. Features of a newer sbx
+// are used only when it is at least their version.
+var sbxVersionSeen [3]int
+
+// sbxAtLeast reports whether the sbx in use is known to be v or newer.
+func sbxAtLeast(v [3]int) bool {
+	return sbxVersionSeen != [3]int{} && !versionLess(sbxVersionSeen, v)
+}
+
 var sbxVersionPattern = regexp.MustCompile(`v?(\d+)\.(\d+)(?:\.(\d+))?`)
 
 // parseSbxVersion takes the first version number in the output of `sbx --version`, whatever words
@@ -48,6 +57,9 @@ func checkSbxVersion() error {
 		return nil
 	}
 	v, ok := parseSbxVersion(string(out))
+	if ok {
+		sbxVersionSeen = v
+	}
 	if !ok || !versionLess(v, minSbx) {
 		return nil
 	}

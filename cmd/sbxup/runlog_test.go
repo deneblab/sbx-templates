@@ -319,3 +319,61 @@ func TestSessionExitStatusIsNotAnError(t *testing.T) {
 		t.Fatalf("log:\n%s", text)
 	}
 }
+
+func TestDaemonLogsAfterASlowStep(t *testing.T) {
+	read := withRunLog(t)
+	clock := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	origNow, origLogs, origVer := logNow, sbxDaemonLogs, sbxVersionSeen
+	t.Cleanup(func() { logNow, sbxDaemonLogs, sbxVersionSeen = origNow, origLogs, origVer })
+	logNow = func() time.Time { return clock }
+	calls := 0
+	sbxDaemonLogs = func() ([]byte, error) {
+		calls++
+		return []byte("daemon: starting backend\ndaemon: token ghs_" + strings.Repeat("d", 36) + "\n"), nil
+	}
+	run := func(d time.Duration) {
+		captureStdout(t, func() {
+			end := step("Starting the sandbox")
+			clock = clock.Add(d)
+			end()
+		})
+	}
+
+	sbxVersionSeen = [3]int{0, 55, 0}
+	run(2 * time.Second) // fast: nothing
+	if calls != 0 {
+		t.Fatalf("daemon logs read after a fast step")
+	}
+	run(23 * time.Second) // slow on 0.55: read once
+	if calls != 1 {
+		t.Fatalf("calls = %d after a slow step", calls)
+	}
+	sbxVersionSeen = [3]int{0, 54, 1}
+	run(30 * time.Second) // slow, but sbx has no `daemon logs`
+	sbxVersionSeen = [3]int{}
+	run(30 * time.Second) // version unknown
+	if calls != 1 {
+		t.Fatalf("calls = %d with an sbx older than 0.55 or of unknown version", calls)
+	}
+
+	text := read()
+	if !strings.Contains(text, `after "Starting the sandbox" took 23.0s`) || !strings.Contains(text, "daemon: starting backend") {
+		t.Fatalf("log lacks the daemon's lines:\n%s", text)
+	}
+	if strings.Contains(text, "ghs_ddd") {
+		t.Fatalf("a token from the daemon's log reached the run log:\n%s", text)
+	}
+}
+
+func TestSbxAtLeast(t *testing.T) {
+	orig := sbxVersionSeen
+	t.Cleanup(func() { sbxVersionSeen = orig })
+	sbxVersionSeen = [3]int{}
+	if sbxAtLeast([3]int{0, 53, 0}) {
+		t.Fatal("an unknown version counts as new enough")
+	}
+	sbxVersionSeen = [3]int{0, 55, 0}
+	if !sbxAtLeast([3]int{0, 55, 0}) || sbxAtLeast([3]int{0, 56, 0}) || !sbxAtLeast([3]int{0, 53, 0}) {
+		t.Fatal("sbxAtLeast compares wrongly")
+	}
+}
