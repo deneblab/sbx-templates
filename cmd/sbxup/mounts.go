@@ -368,7 +368,7 @@ func prepareMounts(specs []string, project, cache string, resuming, dryRun bool)
 	if resuming && !dryRun {
 		if len(mounts) > 0 {
 			fmt.Println("Note: 'mounts' only apply when a sandbox is created. The existing sandbox keeps the mounts it " +
-				"has; to apply changes, remove it with 'sbx rm <name>' (its own state is deleted, not your project files).")
+				"has; to apply changes, remove it with " + removeHint("<name>") + " (its own state is deleted, not your project files).")
 		}
 		return mounts, nil
 	}

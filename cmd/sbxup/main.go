@@ -96,7 +96,7 @@ made by mistake; GraphQL and SSH stay open. Pushing to some repositories only is
 Hidden directories: each 'hide:' path is covered in the sandbox by a read-only mount of a directory
 holding only HIDDEN.txt, before the agent starts; the files stay on the host. The agent loses sudo in
 that sandbox, since sudo could unmount the cover; removing an entry later does not bring sudo back
-('sbx rm' does). Without the key sbxup hides 'dev' when the project has one; 'hide: []' hides nothing.
+('sbx stop' + 'sbx rm' does). Without the key sbxup hides 'dev' when the project has one; 'hide: []' hides nothing.
 
 Mounts are checked before anything is built: the home directory and credential directories
 (~/.ssh, ~/.aws, ...) are refused, and mounts outside the project need your approval once.
@@ -346,8 +346,8 @@ func run(argv []string) error {
 	// Names fold without '.' and '-', so a sandbox from before the '--' separator (a.b.claude) is resumed; it
 	// keeps its name, and sbx cannot apply an approval to a name with a '.'.
 	if strings.Contains(existing, ".") {
-		fmt.Printf("Note: sbx cannot apply network approvals to %s (a '.' in the name); 'sbx rm %s' (this "+
-			"deletes the sandbox's state, not your project files) and a new start create %s.\n", existing, existing, sandbox)
+		fmt.Printf("Note: sbx cannot apply network approvals to %s (a '.' in the name); %s (this "+
+			"deletes the sandbox's state, not your project files) and a new start create %s.\n", existing, removeHint(existing), sandbox)
 	}
 	cachePath := ""
 	if cfg.Cache != "" {
@@ -469,7 +469,10 @@ func run(argv []string) error {
 	}
 	// Resume an existing sandbox rather than failing on "already exists".
 	fmt.Printf("Resuming existing sandbox: %s\n", existing)
-	return runSbx("run", "--name", existing)
+	if err := runSbx("run", "--name", existing); err != nil {
+		return fmt.Errorf("sbx run --name %s: %w; %s", existing, err, mountMovedHint(existing))
+	}
+	return nil
 }
 
 // initFlow writes a config, preferring one wired to a template from the latest templates-v*
@@ -574,11 +577,15 @@ func ensureLocalTemplate(name, pin, sandbox string, o *options) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	if !o.dryRun && len(sbxTemplateTags(entry.LocalRepo(ref))) > 1 {
+		fmt.Println("Older template images stay in sbx's image store: 'sbx template prune --dry-run' (sbx 0.55+) shows " +
+			"which unused ones can go.")
+	}
 	if sandbox != "" && !o.dryRun {
 		// sbx keeps a sandbox on the image it was created from, and sbxup resumes it by name.
 		fmt.Printf("Sandbox %s keeps the image it was created with. To use %s, remove it with "+
-			"'sbx rm %s' (this deletes the sandbox's state, not your project files) and run sbxup again.\n",
-			sandbox, built, sandbox)
+			"%s (this deletes the sandbox's state, not your project files) and run sbxup again.\n",
+			sandbox, built, removeHint(sandbox))
 	}
 	return built, nil
 }

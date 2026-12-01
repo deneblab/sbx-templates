@@ -114,9 +114,14 @@ The sandbox is named after the project and its parent directory: `/w/deneblab/sb
 `deneblab--sbx-templates--claude` (a project at a drive or filesystem root: `<folder>--<agent>`), so two
 projects that share a folder name in different organizations get different sandboxes. `sandbox:` sets the
 name verbatim (letters, digits and `-`; no `_`, which `sbx create` refuses, and no `.`, because sbx cannot
-apply a network approval to such a sandbox). A sandbox named with dots by an older `sbxup` is still resumed; `sbx rm <name>` and a new start
-replace it with one approvals work for. A sandbox from an older `sbxup` (`claude-<folder>`) is not
-resumed: the next start creates a new one, and `sbx rm claude-<folder>` removes the old one.
+apply a network approval to such a sandbox). The generated name is lowercase: since sbx 0.53 a name that
+differs from an existing one only in case is refused. A sandbox an older `sbxup` named with capitals or dots
+is still resumed under its old name; `sbx stop <name>`, `sbx rm <name>` and a new start replace it. A
+sandbox from an older `sbxup` (`claude-<folder>`) is not resumed: the next start creates a new one, and
+`sbx stop claude-<folder>` + `sbx rm claude-<folder>` remove the old one.
+
+Since sbx 0.55, `sbx rm` refuses a running sandbox: stop it first (`sbx stop <name>`), or use
+`sbx rm --force <name>`. sbxup's messages name both steps.
 
 Not a config key: `sbxup` also imports your skills into sbx's store (see "Skills" below); `--no-skills` skips it.
 
@@ -141,7 +146,7 @@ template: dotnet10
 
 ```yaml
 template: golang127-node26
-clone: true              # the agent works on a private in-container git clone of the repo
+clone: true              # the agent works on a private in-container git clone of the repo (see "Merge agent changes")
 cache: .sbx-cache        # created at the project root if it is missing
 ```
 
@@ -255,7 +260,7 @@ mounts:
      Saying no starts the sandbox without those mounts and asks again next time; with no terminal it is
      refused, and running sbxup once from a terminal approves it.
 - **They apply when a sandbox is created.** `sbxup` resumes an existing sandbox with no run arguments, so
-  a changed `mounts` reaches it only after `sbx rm <name>` (that deletes the sandbox's own state, not your
+  a changed `mounts` reaches it only after `sbx stop <name>` + `sbx rm <name>` (that deletes the sandbox's own state, not your
   project files). sbxup prints a note about it, and asks nothing, when it resumes.
 
 When `cache` is set, the directory is created at the project root (if missing) and mounted as an additional workspace in the sandbox. Package caches (NuGet, npm, Go modules) stored under `/workspace/.sbx-cache/` will persist across sandbox runs.
@@ -282,7 +287,7 @@ hide:
   does not, the agent is not started.
 - **No sudo.** `sudo umount` would remove the cover, so the agent loses `sudo` in that sandbox: no
   `sudo apt-get install` there. Removing an entry later takes its cover away but does not bring `sudo`
-  back; `sbx rm <name>` and a new start do. Sandboxes without anything to hide keep `sudo`.
+  back; `sbx stop <name>`, `sbx rm <name>` and a new start do. Sandboxes without anything to hide keep `sudo`.
 - **Entries** are paths relative to the project: no `..`, no absolute paths, no patterns, and none that
   overlaps `cache`, a `mounts` entry or another entry. A failed cover or `sudo` removal stops the start.
 - **Changes apply to an existing sandbox** on its next start: a new entry is covered, a removed one is
@@ -507,7 +512,9 @@ without asking, and so does a `version:` pin: that is the release you asked for.
 Built images and this decision are per user, not per project, so a "yes" in one project makes the new
 version available to every other project's *new* sandboxes. An existing sandbox keeps the image it was
 created with — `sbxup` resumes it by name — so to move it to the new version, remove it with
-`sbx rm <name>` (this deletes the sandbox's own state, not your project files) and run `sbxup` again.
+`sbx stop <name>` + `sbx rm <name>` (this deletes the sandbox's own state, not your project files) and run
+`sbxup` again. Older template images stay in sbx's image store; `sbx template prune --dry-run` (sbx 0.55+)
+shows which unused ones can go, and `sbx df` how much space they take. Images in use are kept.
 To keep a project on a version regardless, pin it with `version:`.
 
 `sbxup` downloads the manifest and the tarball, then extracts `src/` from it — one download makes
@@ -642,15 +649,23 @@ a directory:
 
 ## Merge agent changes
 
-After a sandbox session, the agent's work is on an isolated branch under `.sbx/`:
+**Direct mode (the default):** the agent works in your working tree, so its edits, commits and branches are
+on the host as it makes them. Review and merge them as you would your own.
+
+**Clone mode (`clone: true` or `--clone`):** the agent works on a private clone inside the sandbox, and its
+commits stay there until you fetch them. sbx adds a `sandbox-<name>` remote to the host repository:
 
 ```bash
-git worktree list                  # find the branch name
-git diff main <agent-branch>       # review changes
-git merge <agent-branch>           # accept
-git worktree remove .sbx/<name>    # clean up
-git branch -d <agent-branch>
+git fetch sandbox-<name>                     # the sandbox must be running (sbx 0.54+)
+git log main..sandbox-<name>/<branch>        # review
+git merge sandbox-<name>/<branch>            # accept
 ```
 
-Add `.sbx/` to `.gitignore` to avoid tracking worktree directories.
-
+- Since sbx 0.54 the remote goes through the sbx daemon's socket, restricted to your user, and fetching needs
+  the sandbox running. A Git client that ignores the remote's `uploadpack` setting needs
+  `sbx settings set clone.legacyTcpRemote true` (an unauthenticated localhost port; other local accounts
+  can read the repository).
+- **The other direction (sbx 0.55+):** `sbx settings set clone.originFromSource true` makes the host checkout
+  the clone's `origin` (read-only), so after you commit on the host the agent runs `git fetch origin` and
+  merges or rebases. Without it, the clone's `origin` is the host repository's own origin URL.
+- Commits you never fetched are lost with the sandbox: fetch before `sbx rm`.

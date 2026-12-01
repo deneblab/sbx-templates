@@ -117,13 +117,27 @@ func sandboxNameFor(raw string) string {
 	return b.String()
 }
 
+// removeHint tells how to remove a sandbox. Since sbx 0.55 `sbx rm` refuses a running sandbox, so it is
+// stopped first; `sbx rm --force` would do both but does not exist before 0.55.
+func removeHint(name string) string {
+	return fmt.Sprintf("'sbx stop %s' then 'sbx rm %s'", name, name)
+}
+
+// mountMovedHint is added when a sandbox does not start: since sbx 0.53/0.54 (CVE-2026-126139) a saved
+// mount whose source now resolves to a different directory stops the start, and the fix is to remove that
+// mount and mount the intended directory again.
+func mountMovedHint(sandbox string) string {
+	return fmt.Sprintf("if sbx says a saved mount's source resolves to a different directory, remove it with "+
+		"'sbx umount %s <source>:<target>' (sbxup mounts its hide: covers again on the next start) and run sbxup again", sandbox)
+}
+
 // sandboxNameSep separates the parts of a sandbox name. Only letters, digits and '-' are accepted both by
 // `sbx create --name` (no '_') and by the scope of an approval rule (`sbx policy approval respond`: no '.'),
 // so the separator is a doubled '-', which sandboxNameFor keeps out of every part.
 const sandboxNameSep = "--"
 
-// joinSandboxName joins the parts with sandboxNameSep into a name both `sbx create --name` and the scope of
-// an approval rule accept: at least two characters, not starting or ending with '-', not "default". Parts
+// joinSandboxName joins the parts with sandboxNameSep, lowercased, into a name both `sbx create --name` and
+// the scope of an approval rule accept: at least two characters, not starting or ending with '-', not "default". Parts
 // that clean to nothing are dropped.
 func joinSandboxName(parts ...string) string {
 	clean := make([]string, 0, len(parts))
@@ -132,7 +146,9 @@ func joinSandboxName(parts ...string) string {
 			clean = append(clean, c)
 		}
 	}
-	name := strings.Join(clean, sandboxNameSep)
+	// Lowercase (GitHub #6): since sbx 0.53 a name that differs from an existing one only in case is refused,
+	// so Deneblab/x and deneblab/x would otherwise compete for one name.
+	name := strings.ToLower(strings.Join(clean, sandboxNameSep))
 	if name == "" {
 		name = "sbx"
 	} else if len(name) < 2 || strings.EqualFold(name, "default") {

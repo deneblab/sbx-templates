@@ -269,7 +269,8 @@ func TestJoinSandboxName(t *testing.T) {
 		parts []string
 		want  string
 	}{
-		{[]string{"claude-AbcVersion"}, "claude-AbcVersion"},
+		{[]string{"claude-AbcVersion"}, "claude-abcversion"},
+		{[]string{"DenebLab", "SBX-Templates", "Claude"}, "deneblab--sbx-templates--claude"},
 		{[]string{"my_app 2", "claude"}, "my-app-2--claude"},
 		{[]string{"proj.v2", "claude"}, "proj-v2--claude"},
 		{[]string{"antipiracy", "antipiracy_simplescraper", "claude"}, "antipiracy--antipiracy-simplescraper--claude"},
@@ -312,7 +313,9 @@ func TestSandboxName(t *testing.T) {
 	p := filepath.FromSlash
 	for _, tc := range []struct{ cwd, agent, override, want string }{
 		{"/w/deneblab/sbx-templates", "claude", "", "deneblab--sbx-templates--claude"},
-		{"/home/u/my_org/My App", "claude", "", "my-org--My-App--claude"},
+		{"/home/u/my_org/My App", "claude", "", "my-org--my-app--claude"},
+		{"/w/DenebLab/Sbx-Templates", "Claude", "", "deneblab--sbx-templates--claude"},
+		{"/w/deneblab/sbx-templates", "claude", "Mine-X", "Mine-X"},
 		{"/w/antipiracy/simplescraper.v2", "claude", "", "antipiracy--simplescraper-v2--claude"},
 		{"/w/deneblab/antipiracy_simplescraper", "claude", "", "deneblab--antipiracy-simplescraper--claude"},
 		{"/proj", "claude", "", "proj--claude"},

@@ -548,7 +548,7 @@ func applyHide(sandbox string, hide []hidePath, fresh, dryRun bool) error {
 		err := sbxStart(sandbox)
 		end()
 		if err != nil {
-			return fmt.Errorf("cannot start the sandbox to hide directories: %v", err)
+			return fmt.Errorf("cannot start the sandbox to hide directories: %v; %s", err, mountMovedHint(sandbox))
 		}
 		defer step("Checking the hidden directories")()
 		for _, h := range add {
@@ -590,7 +590,7 @@ func applyHide(sandbox string, hide []hidePath, fresh, dryRun bool) error {
 		}
 		fmt.Printf("Hidden: %s (sudo off in %s)\n", strings.Join(names, ", "), sandbox)
 	} else if removed && rec.SudoDropped {
-		fmt.Printf("Nothing hidden, but sudo stays off in %s; 'sbx rm %s' and a new start bring it back.\n", sandbox, sandbox)
+		fmt.Printf("Nothing hidden, but sudo stays off in %s; %s and a new start bring it back.\n", sandbox, removeHint(sandbox))
 	}
 	return nil
 }

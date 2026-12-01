@@ -159,8 +159,12 @@ When `cache` is set, the directory is created at the project root (if missing) a
 
 `<parent>--<folder>--<agent>`, e.g. `deneblab--sbx-templates--claude`, through `joinSandboxName` (in each
 part, characters other than letters and digits become `-`, runs of `-` collapse and `-` is trimmed at both
-ends, so `--` only ever separates); a project at a filesystem or drive root gets `<folder>--<agent>`.
-`sandbox:` replaces it verbatim. Things worth keeping in mind:
+ends, so `--` only ever separates), then lowercased; a project at a filesystem or drive root gets
+`<folder>--<agent>`. `sandbox:` replaces it verbatim (not lowercased). Things worth keeping in mind:
+
+- **Lowercase** (GitHub #6): since sbx 0.53 `sbx create` refuses a name that differs from an existing one only
+  in case, so `DenebLab/x` and `deneblab/x` would compete for one name. No migration: `resolveSandboxName`
+  folds case, so a sandbox named with capitals by an older sbxup is still resumed under its own name.
 
 - **`--`, not `_`, not `.` and not `/`** (SBXT-012, DENEBLA-001). Only letters, digits and `-` pass both
   checks: the scope of an approval rule refuses `.` (`sbx policy approval respond` failed for every sbxup
@@ -599,6 +603,25 @@ where `sbxOutput` fails, unaffected. The first number in the output counts, so `
 `{"images": [...]}` shapes, `PATH:TARGET[:ro]` workspaces (0.51), and the 0.53 `sbx exec` (no `--detach`,
 `--privileged` or `--detach-keys`; sbxup passes none). `sbx run <agent> -- <args>` keeping the image's
 entrypoint arguments (0.53) does not touch sbxup: it runs `sbx run --name N`, with no agent.
+
+**sbx 0.54/0.55 behaviour sbxup follows** (analysis of 0.53–0.55: SBXT-027). The minimum stays 0.53, so
+nothing here may *require* 0.55:
+
+- **`sbx rm` refuses a running sandbox (0.55).** Every message that tells the user to remove a sandbox goes
+  through `removeHint` (`sbx stop N` then `sbx rm N`); `sbx rm --force` would do both but does not exist
+  before 0.55. Do not write a bare `sbx rm` in a new message.
+- **A saved mount whose source now resolves elsewhere stops the start (0.53/0.54, CVE-2026-126139).**
+  sbxup cannot see sbx's message through the interactive `sbx run`, so a failed resume and a failed start in
+  `applyHide` append `mountMovedHint` (`sbx umount N <source>:<target>`). `ensureCover` recreates every cover
+  at the same path, so a cover should not trip it.
+- **New mounts overlapping sbx's own config, state or credential directories are refused (0.55).** The
+  `hide:` covers live in `os.UserConfigDir()/sbxup/hide/`; **not yet verified on a host** that 0.55 accepts
+  them there. If it does not, `hide:` stops working on 0.55 and the covers must move.
+- **After a build** with older versions of the template still registered, sbxup points to
+  `sbx template prune --dry-run` (0.55); it never prunes itself.
+- **Clone mode:** since 0.54 `git fetch sandbox-<name>` goes through the daemon socket and needs the sandbox
+  running; 0.55 `clone.originFromSource` makes the host checkout the clone's `origin`. Documented in README
+  ("Merge agent changes").
 
 ### Reading `sbx` output (sbx 0.53+)
 
