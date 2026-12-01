@@ -444,6 +444,36 @@ Things worth keeping in mind:
 - **Seams:** `gitIdentity` (`hostGitIdentity`; `TestMain` returns a fixed identity) and `sbxExecStdin`.
 - **Not yet verified on a host**, nor whether sbx passes an identity of its own (the script would then do nothing).
 
+### Run log and progress (`runlog.go`)
+
+A start after a host reboot sat silent after `Cache:` for a long time (SBXT-026, GitHub #9), and nothing
+recorded where the time went. `runlog.go` adds a per-run log and progress lines; it changes nothing that
+sbxup runs or the order of it. Things worth keeping in mind:
+
+- **Every external command goes through `outputOf`, `privateOutputOf`, `combinedOf` or `runOf`**, the
+  logged equivalents of `cmd.Output`, `CombinedOutput` and `Run`, and every HTTP client is
+  `newHTTPClient()` (method, host, path, status, duration; no query, no body). A new `exec.Command` or
+  `http.Client` that skips them is simply missing from the log.
+- **Redaction is in the writer, not at the call sites.** `logSecret` registers a value (the tokens of both
+  GitHub modes, the app JWT, the Bitwarden password and session, the private key) where sbxup obtains it;
+  `logf` replaces every registered value and anything shaped like a GitHub token (`gh[opsur]_…`,
+  `github_pat_…`) or a PEM private key. `bw` runs through `privateOutputOf`, so its stdout is never
+  written. `TestRunLogKeepsSecretsOut` drives the real runners with fake `sbx`/`bw` scripts and a fake
+  github.com; a new secret path belongs in that test.
+- **Lines are held in memory until the sandbox is named** (`startRunLog` → `openRunLog`), so the config and
+  `sbx --version` are logged too; a run that ends earlier still gets a file, named without the sandbox.
+  `closeRunLog` runs in `main`, after `run` returns, so the whole `sbx run` session and the token refreshes
+  of `keepFresh` are in it.
+- **Where:** `os.UserCacheDir()/sbxup/logs/<UTC>-<sandbox>.log`, mode `0600`, the newest `keepLogs` (20)
+  kept. `--log-file` appends and prunes nothing; `--no-log`, `--dry-run`, `--help`, `--version` and
+  `--self-update` write none. `curLog == nil` makes every call a no-op, which is what tests get.
+- **`step(label)`** prints `label…` and returns the function that ends it: it logs the duration and prints
+  it when it reached `stepMinShown` (1 s). Steps are placed only where an sbx call really happens (start,
+  hidden-directory check, restrictions, alt+v, git author, skills import, GitHub token), never on a path
+  that a record makes free, and never under `--dry-run`.
+- **Not yet verified on a host**, and the timings it exists to collect (cold vs. warm resume) are still to
+  be recorded in SBXT-026.
+
 ## Local Templates Without Docker Hub
 
 Pushes touching `src/**` publish a **`templates-v{version}`** release (`.github/workflows/release-templates.yml`)

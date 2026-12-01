@@ -108,7 +108,7 @@ func parseChecksum(data []byte) (string, error) {
 // selfUpdate downloads the latest release asset for this platform, verifies its checksum and
 // replaces the running executable. Nothing is written until verification passes.
 func selfUpdate() error {
-	client := &http.Client{Timeout: httpClient}
+	client := newHTTPClient()
 
 	// Deliberately pinned to the canonical repository: a config may point template builds at a
 	// fork, but where sbxup replaces its own executable must never follow project configuration.

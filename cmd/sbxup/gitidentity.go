@@ -29,7 +29,7 @@ var gitIdentity = hostGitIdentity
 // an error.
 func hostGitIdentity(dir string) (name, email string, err error) {
 	get := func(key string) (string, error) {
-		out, err := exec.Command("git", "-C", dir, "config", "--get", key).Output()
+		out, err := outputOf(exec.Command("git", "-C", dir, "config", "--get", key))
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && exit.ExitCode() == 1 {
 			return "", nil // the key is not set
@@ -100,7 +100,10 @@ func applyGitIdentity(sandbox, project string, fresh, dryRun bool) {
 		fmt.Printf("[dry-run] sbx exec %s sh -c …  # git author %s <%s> in ~/.gitconfig, if unset\n", sandbox, name, email)
 		return
 	}
-	if err := sbxExecStdin(sandbox, gitIdentityScript, name+"\n"+email+"\n"); err != nil {
+	end := step("Setting the git author")
+	err = sbxExecStdin(sandbox, gitIdentityScript, name+"\n"+email+"\n")
+	end()
+	if err != nil {
 		warnf("cannot set the git author in the sandbox: %v", err)
 		return
 	}

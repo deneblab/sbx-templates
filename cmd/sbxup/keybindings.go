@@ -73,7 +73,10 @@ func applyKeybindings(sandbox string, fresh, dryRun bool) {
 		fmt.Printf("[dry-run] sbx exec %s sh -c …  # alt+v -> chat:imagePaste in ~/.claude/keybindings.json\n", sandbox)
 		return
 	}
-	if err := sbxExecStdin(sandbox, keybindingsScript, ""); err != nil {
+	end := step("Adding the alt+v image-paste key")
+	err = sbxExecStdin(sandbox, keybindingsScript, "")
+	end()
+	if err != nil {
 		warnf("cannot add the alt+v image-paste key: %v", err)
 		return
 	}

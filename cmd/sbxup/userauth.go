@@ -116,6 +116,7 @@ func (r *tokenReply) tokens(clientID string) (*userTokens, error) {
 	if r.AccessToken == "" {
 		return nil, errors.New("GitHub returned no token")
 	}
+	logSecret(r.AccessToken, r.RefreshToken)
 	t := &userTokens{ClientID: clientID, AccessToken: r.AccessToken, RefreshToken: r.RefreshToken, UpdatedAt: now()}
 	if r.ExpiresIn > 0 {
 		t.AccessExpiresAt = now().Add(time.Duration(r.ExpiresIn) * time.Second)
@@ -228,6 +229,7 @@ func loadUserTokens(path string) (*userTokens, error) {
 	if err := json.Unmarshal(data, &t); err != nil || t.AccessToken == "" {
 		return nil, fmt.Errorf("the saved login in %s is unreadable; %w", path, errNeedLogin)
 	}
+	logSecret(t.AccessToken, t.RefreshToken)
 	return &t, nil
 }
 
@@ -315,7 +317,7 @@ func ghLoginCmd(g *GitHubConfig, dryRun bool) error {
 		fmt.Printf("[dry-run] would log in to GitHub App %s with the device flow and save the login in %s\n", g.ClientID, path)
 		return nil
 	}
-	client := &http.Client{Timeout: httpClient}
+	client := newHTTPClient()
 	t, err := deviceLogin(context.Background(), client, g.ClientID, os.Stdout)
 	if err != nil {
 		return err

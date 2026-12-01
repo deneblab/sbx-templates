@@ -43,7 +43,7 @@ var skillSources = []string{
 // sbxSkillsImport and askSkills are variables so tests never call sbx and can answer the prompt.
 var (
 	sbxSkillsImport = func() (string, error) {
-		out, err := exec.Command("sbx", skillsImportArgs...).CombinedOutput()
+		out, err := combinedOf(exec.Command("sbx", skillsImportArgs...))
 		return string(out), err
 	}
 	askSkills = func(question string) (bool, bool) { return askYesNo(os.Stdin, os.Stdout, question) }
@@ -198,7 +198,9 @@ func importSkills(resuming, disabled, dryRun bool) {
 		return
 	}
 
+	end := step("Importing skills")
 	out, err := sbxSkillsImport()
+	end()
 	if err != nil {
 		warnf("%s failed: %v", cmdLine, err)
 		if out = strings.TrimSpace(out); out != "" {

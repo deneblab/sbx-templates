@@ -53,19 +53,19 @@ func runTool(name string, args ...string) error {
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	return cmd.Run()
+	return runOf(cmd)
 }
 
 // dockerImageExists reports whether the tag is already in the local Docker daemon. It needs a
 // running daemon to answer, so it must never be the first question asked — see buildTemplate.
 var dockerImageExists = func(tag string) bool {
-	return exec.Command("docker", "image", "inspect", tag).Run() == nil
+	return runOf(exec.Command("docker", "image", "inspect", tag)) == nil
 }
 
 // dockerAvailable reports whether a Docker daemon is reachable. Checked before a build so the
 // user gets an actionable message instead of a raw npipe/socket error from the builder.
 var dockerAvailable = func() bool {
-	return exec.Command("docker", "version", "--format", "{{.Server.Version}}").Run() == nil
+	return runOf(exec.Command("docker", "version", "--format", "{{.Server.Version}}")) == nil
 }
 
 // errDockerUnavailable explains the one situation that genuinely needs Docker running.

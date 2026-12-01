@@ -7,7 +7,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,6 +31,7 @@ Usage:
   sbxup --status           List sandboxes for the current project
   sbxup --stop             Stop the sandbox for the current project
   sbxup --dry-run          Preview the sbx command without running it
+  sbxup --no-log           Write no run log this time
   sbxup --version          Print the sbxup version
   sbxup --self-update      Update sbxup to the latest release
   sbxup --help             Show this help message
@@ -46,6 +46,7 @@ Parameters:
   --config <path>    Path to YAML config (default: .sbx/sbxup.config.yaml)
   --template <name>  Template from the release, e.g. dotnet10 (overrides config)
   --agent <name>     Agent name, e.g. claude (overrides config)
+  --log-file <path>  Write the run log there (appended) instead of the user cache
 
 Config file — .sbx/sbxup.config.yaml, the only location read:
   template: dotnet10   # a template from the release, built locally on first use
@@ -100,6 +101,10 @@ that sandbox, since sudo could unmount the cover; removing an entry later does n
 Mounts are checked before anything is built: the home directory and credential directories
 (~/.ssh, ~/.aws, ...) are refused, and mounts outside the project need your approval once.
 
+Run log: every run writes one file with each step, each sbx/git/bw/docker command and each GitHub
+call, with timings, to <user cache>/sbxup/logs/ (the newest 20 are kept; 'sbxup --status' shows where).
+Tokens, keys and passwords are replaced by [REDACTED]. --dry-run writes none.
+
 Extra arguments are passed through to sbx. A new sandbox is created first ('sbx create --name'), so
 they go to 'sbx create', except --detach, --detach-keys, --new, --rm and everything after '--', which
 go to the 'sbx run' that follows. Resuming a sandbox passes none of them.
@@ -126,6 +131,8 @@ type options struct {
 	update       bool
 	refresh      bool
 	dryRun       bool
+	noLog        bool
+	logFile      string
 	version      bool
 	selfUpdate   bool
 	help         bool
@@ -185,6 +192,8 @@ func parseArgs(argv []string) (*options, error) {
 			o.stop = true
 		case "--dry-run":
 			o.dryRun = true
+		case "--no-log":
+			o.noLog = true
 		case "--version":
 			o.version = true
 		case "--self-update":
@@ -197,6 +206,8 @@ func parseArgs(argv []string) (*options, error) {
 			target = &o.template
 		case "--agent":
 			target = &o.agent
+		case "--log-file":
+			target = &o.logFile
 		default:
 			o.extra = append(o.extra, arg)
 		}
@@ -215,15 +226,22 @@ func parseArgs(argv []string) (*options, error) {
 
 func warnf(format string, a ...any) {
 	fmt.Fprintf(os.Stderr, "WARNING: "+format+"\n", a...)
+	logf("WARNING: "+format, a...)
 }
 
 func errorf(format string, a ...any) {
 	fmt.Fprintf(os.Stderr, "ERROR: "+format+"\n", a...)
+	logf("ERROR: "+format, a...)
 }
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
-		errorf("%v", err)
+	err := run(os.Args[1:])
+	closeRunLog(err)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
+		if p := runLogPath(); p != "" {
+			fmt.Fprintf(os.Stderr, "Log: %s\n", p)
+		}
 		os.Exit(1)
 	}
 }
@@ -243,7 +261,11 @@ func run(argv []string) error {
 		return nil
 	case o.selfUpdate:
 		return selfUpdate()
-	case o.init:
+	}
+	if !o.noLog && !o.dryRun {
+		startRunLog(o.logFile, argv)
+	}
+	if o.init {
 		return initFlow(o)
 	}
 
@@ -283,6 +305,8 @@ func run(argv []string) error {
 		return err
 	}
 	sandbox := sandboxName(cwd, agent, cfg.Sandbox)
+	openRunLog(sandbox)
+	logf("config: %s, agent: %s, sandbox: %s", firstNonEmpty(cfgPath, "(none)"), agent, sandbox)
 
 	switch {
 	case o.status:
@@ -314,6 +338,11 @@ func run(argv []string) error {
 	// Looked up before the template so an update offer can say the sandbox will keep its image;
 	// the same answer decides below whether to resume it.
 	existing := resolveSandboxName(sandbox)
+	if existing == "" {
+		logf("sandbox: new")
+	} else {
+		logf("sandbox: resume %s", existing)
+	}
 	// Names fold without '.' and '-', so a sandbox from before the '--' separator (a.b.claude) is resumed; it
 	// keeps its name, and sbx cannot apply an approval to a name with a '.'.
 	if strings.Contains(existing, ".") {
@@ -423,7 +452,10 @@ func run(argv []string) error {
 	applyGitIdentity(existing, cwd, fresh, false)
 
 	if gh != nil {
-		if err := sbxSecretSet(existing, gh.token); err != nil {
+		end := step("Setting the GitHub token")
+		err := sbxSecretSet(existing, gh.token)
+		end()
+		if err != nil {
 			warnf("GitHub token: %v", err)
 		}
 		ctx, cancel := context.WithCancel(context.Background())
@@ -445,7 +477,7 @@ func run(argv []string) error {
 // with no --template all fall back to the static registry default, so scripted and offline
 // installs keep working exactly as before.
 func initFlow(o *options) error {
-	client := &http.Client{Timeout: httpClient}
+	client := newHTTPClient()
 
 	// writeOut honours --dry-run on every exit path, including the fallbacks: a preview that
 	// creates the file it is previewing is worse than no preview at all.
@@ -500,7 +532,7 @@ func initFlow(o *options) error {
 // (--update, --rebuild, --update-claude). Otherwise offerUpdate keeps the installed version and
 // asks first. sandbox is the existing sandbox for this project, or "".
 func ensureLocalTemplate(name, pin, sandbox string, o *options) (string, error) {
-	client := &http.Client{Timeout: httpClient}
+	client := newHTTPClient()
 	ref, err := resolveTemplatesRelease(client, pin, o.refresh || o.update)
 	if err != nil {
 		return "", err

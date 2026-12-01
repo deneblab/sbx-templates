@@ -56,7 +56,8 @@ sbxup                # launch sandbox
 sbxup --dry-run      # preview command without running
 sbxup --clone        # run on a private in-container git clone
 sbxup --exec         # open shell in existing sandbox
-sbxup --status       # list sandboxes for current project
+sbxup --status       # list sandboxes for current project (and where the run logs are)
+sbxup --no-log       # write no run log this time
 sbxup --stop         # stop the sandbox
 sbxup --self-update  # update to the latest release
 sbxup --help         # show all options
@@ -316,6 +317,24 @@ sandbox's `~/.gitconfig`.
 - **No identity on the host** is a warning naming `git config --global`; the sandbox starts anyway.
 - **Once per sandbox, and again when your identity changes.** A record per sandbox sits in your user cache
   (`sbxup/git-identity/`). A failure is a warning, and the next start tries again.
+
+### Run log and progress
+
+A step that can take a while (starting the sandbox, checking the hidden directories, setting the GitHub
+token, ...) prints a line before it starts, and its duration when it took a second or more, so a slow start
+after a reboot no longer looks like a frozen screen.
+
+Every run also writes a log, so a slow or failed start can be looked at afterwards:
+
+- **Where:** `<user cache>/sbxup/logs/<UTC time>-<sandbox>.log` (`~/.cache` on Linux, `~/Library/Caches`
+  on macOS, `%LocalAppData%` on Windows). The newest 20 are kept. `sbxup --status` prints the directory,
+  and an error prints the file.
+- **What:** each step and each `sbx`, `git`, `bw` and `docker` command with its arguments, exit code,
+  duration and (shortened) output; each GitHub call with its path, status and duration; every warning.
+- **No secrets:** tokens, the Bitwarden password and session, and the app's private key are replaced by
+  `[REDACTED]`, and `bw`'s output is never written. The log stays on the host, out of the repository
+  and out of the sandbox.
+- `--no-log` writes none, `--log-file <path>` appends to a file of your choice, `--dry-run` writes none.
 
 ### Skills
 
@@ -634,3 +653,4 @@ git branch -d <agent-branch>
 ```
 
 Add `.sbx/` to `.gitignore` to avoid tracking worktree directories.
+

@@ -148,7 +148,7 @@ func ensureCover(sandbox, target string) (string, error) {
 }
 
 func sbxCmd(args ...string) error {
-	out, err := exec.Command("sbx", args...).CombinedOutput()
+	out, err := combinedOf(exec.Command("sbx", args...))
 	if err != nil {
 		return fmt.Errorf("sbx %s: %v %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}
@@ -544,9 +544,13 @@ func applyHide(sandbox string, hide []hidePath, fresh, dryRun bool) error {
 		if len(hide) == 0 {
 			return nil
 		}
-		if err := sbxStart(sandbox); err != nil {
+		end := step("Starting the sandbox")
+		err := sbxStart(sandbox)
+		end()
+		if err != nil {
 			return fmt.Errorf("cannot start the sandbox to hide directories: %v", err)
 		}
+		defer step("Checking the hidden directories")()
 		for _, h := range add {
 			if err := mountCover(sandbox, covers[h.Target], h.Target); err != nil {
 				return fmt.Errorf("cannot hide %s (%v); not starting the sandbox with it visible", h.Entry, err)

@@ -45,7 +45,7 @@ var userPollEvery = time.Minute
 var (
 	// gitOriginURL returns `git remote get-url origin` for dir. A variable so tests need no repo.
 	gitOriginURL = func(dir string) (string, error) {
-		out, err := exec.Command("git", "-C", dir, "remote", "get-url", "origin").Output()
+		out, err := outputOf(exec.Command("git", "-C", dir, "remote", "get-url", "origin"))
 		if err != nil {
 			return "", fmt.Errorf("cannot read the 'origin' remote: %w", err)
 		}
@@ -56,7 +56,7 @@ var (
 	// every resumed sandbox has.
 	sbxSecretSet = func(sandbox, token string) error {
 		args := sbxSecretSetArgs(sandbox, token)
-		out, err := exec.Command(args[0], args[1:]...).CombinedOutput()
+		out, err := combinedOf(exec.Command(args[0], args[1:]...))
 		if err != nil {
 			return fmt.Errorf("sbx secret set github --sandbox %s: %v %s", sandbox, err, strings.TrimSpace(string(out)))
 		}
@@ -243,6 +243,7 @@ func (s *ghSession) renew() error {
 	if err != nil {
 		return err
 	}
+	logSecret(t.AccessToken, t.RefreshToken)
 	s.token, s.expires = t.AccessToken, t.AccessExpiresAt
 	return nil
 }
@@ -252,6 +253,7 @@ func (s *ghSession) mint() error {
 	if err != nil {
 		return err
 	}
+	logSecret(jwt)
 	if s.installation == 0 {
 		if s.installation, err = installationID(s.client, jwt, s.owner, s.repos[0]); err != nil {
 			return err
@@ -261,6 +263,7 @@ func (s *ghSession) mint() error {
 	if err != nil {
 		return err
 	}
+	logSecret(token)
 	s.token, s.expires = token, expires
 	return nil
 }
@@ -302,7 +305,7 @@ func prepareUserToken(g *GitHubConfig, project string, dryRun bool) *ghSession {
 	if !approveGitHub(key, func() error { return recordUserApproval(key, project, g.ClientID) }) {
 		return nil
 	}
-	client := &http.Client{Timeout: httpClient}
+	client := newHTTPClient()
 	t, err := currentUserToken(client, g.ClientID)
 	if err != nil {
 		warnf("GitHub token: %v; starting without one.", err)
@@ -316,6 +319,7 @@ func prepareUserToken(g *GitHubConfig, project string, dryRun bool) *ghSession {
 	if !t.AccessExpiresAt.IsZero() {
 		expires = "expires " + t.AccessExpiresAt.Local().Format("15:04")
 	}
+	logSecret(t.AccessToken, t.RefreshToken)
 	fmt.Printf("GitHub token: ready%s (%s)\n", who, expires)
 	return &ghSession{client: client, clientID: g.ClientID, token: t.AccessToken, expires: t.AccessExpiresAt}
 }
@@ -378,7 +382,7 @@ func prepareAppToken(g *GitHubConfig, project string, dryRun bool) *ghSession {
 	}
 
 	s := &ghSession{
-		client: &http.Client{Timeout: httpClient}, key: rk, issuer: k.issuer,
+		client: newHTTPClient(), key: rk, issuer: k.issuer,
 		owner: owner, repos: repos, perms: g.Permissions,
 	}
 	if err := s.mint(); err != nil {

@@ -15,7 +15,7 @@ import (
 // warnings and hints to stderr, so stderr must not be parsed along with the result. A variable so
 // tests never run a real `sbx` (TestMain makes it fail unless a test stubs it).
 var sbxOutput = func(args ...string) ([]byte, error) {
-	return exec.Command("sbx", args...).Output()
+	return outputOf(exec.Command("sbx", args...))
 }
 
 // foldName produces a comparison key ONLY — never pass it to `sbx`. It lowercases and drops
@@ -225,7 +225,7 @@ var runSbx = func(args ...string) error {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
 	defer signal.Stop(sig)
-	return cmd.Run()
+	return runOf(cmd)
 }
 
 func statusCmd(sandbox string) error {
@@ -243,6 +243,9 @@ func statusCmd(sandbox string) error {
 	}
 	if !found {
 		fmt.Println("  (none found)")
+	}
+	if dir := logDir(); dir != "" {
+		fmt.Printf("Run logs: %s\n", dir)
 	}
 	return nil
 }

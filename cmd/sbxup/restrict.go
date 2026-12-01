@@ -90,7 +90,7 @@ var (
 	sbxPolicyDeny = func(sandbox string, r policyRule) error {
 		args := []string{"policy", "deny", "network", "--sandbox", sandbox, r.Host,
 			"--method", strings.Join(r.Methods, ","), "--path", r.Path}
-		out, err := exec.Command("sbx", args...).CombinedOutput()
+		out, err := combinedOf(exec.Command("sbx", args...))
 		if err != nil && !strings.Contains(string(out), "Already covered") {
 			return fmt.Errorf("sbx policy deny network %s: %v %s", r, err, strings.TrimSpace(string(out)))
 		}
@@ -100,7 +100,7 @@ var (
 	sbxPolicyRm = func(sandbox string, r policyRule) error {
 		args := []string{"policy", "rm", "network", "-f", "--sandbox", sandbox, "--resource", r.Host,
 			"--method", strings.Join(r.Methods, ","), "--path", r.Path}
-		out, err := exec.Command("sbx", args...).CombinedOutput()
+		out, err := combinedOf(exec.Command("sbx", args...))
 		if err != nil {
 			return fmt.Errorf("sbx policy rm network %s: %v %s", r, err, strings.TrimSpace(string(out)))
 		}
@@ -110,7 +110,7 @@ var (
 	sbxExecStdin = func(sandbox, script, stdin string) error {
 		cmd := exec.Command("sbx", "exec", sandbox, "sh", "-c", script)
 		cmd.Stdin = strings.NewReader(stdin)
-		out, err := cmd.CombinedOutput()
+		out, err := combinedOf(cmd)
 		if err != nil {
 			return fmt.Errorf("sbx exec %s: %v %s", sandbox, err, strings.TrimSpace(string(out)))
 		}
@@ -254,6 +254,7 @@ func applyRestrictions(sandbox string, c *RestrictConfig, fresh, dryRun bool) er
 		return nil
 	}
 
+	defer step("Checking the network restrictions")()
 	have := map[string]bool{}
 	if out, err := sbxOutput("policy", "ls", sandbox, "--json"); err == nil {
 		if rules, err := sandboxDenyRules(out, sandbox); err == nil {

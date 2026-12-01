@@ -32,7 +32,7 @@ var (
 		cmd.Env = append(os.Environ(), env...)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
-		out, err := cmd.Output()
+		out, err := privateOutputOf(cmd)
 		if err != nil {
 			if errors.Is(err, exec.ErrNotFound) {
 				return nil, errBwMissing
@@ -62,6 +62,7 @@ type bwVault struct {
 }
 
 func (v *bwVault) env() []string {
+	logSecret(v.session)
 	if v.session == "" {
 		return nil
 	}
@@ -101,11 +102,13 @@ func openVault() (*bwVault, error) {
 	if pw == "" {
 		return nil, errNoToken
 	}
+	logSecret(pw)
 	out, err = bwRun([]string{"BW_SBXUP_PASSWORD=" + pw}, "unlock", "--passwordenv", "BW_SBXUP_PASSWORD", "--raw")
 	if err != nil {
 		return nil, fmt.Errorf("cannot unlock Bitwarden: %w", err)
 	}
 	session := strings.TrimSpace(string(out))
+	logSecret(session)
 	if session == "" {
 		return nil, errors.New("cannot unlock Bitwarden: bw returned no session")
 	}
@@ -189,6 +192,7 @@ func readAppKey(v *bwVault, g *GitHubConfig) (*appKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the private key from Bitwarden item %q: %w", g.BitwardenItem, err)
 	}
+	logSecret(string(pem))
 	return &appKey{issuer: issuer, pem: pem}, nil
 }
 
