@@ -339,7 +339,8 @@ Every run also writes a log, so a slow or failed start can be looked at afterwar
 - **No secrets:** tokens, the Bitwarden password and session, and the app's private key are replaced by
   `[REDACTED]`, and `bw`'s output is never written. The log stays on the host, out of the repository
   and out of the sandbox.
-- `--no-log` writes none, `--log-file <path>` appends to a file of your choice, `--dry-run` writes none.
+- `--no-log` writes none, `--log-file <path>` appends to a file of your choice. `--dry-run`, `--status`,
+  `--stop` and `--exec` write none, so they do not push the log of a start out of the newest 20.
 
 ### Skills
 

@@ -377,3 +377,28 @@ func TestSbxAtLeast(t *testing.T) {
 		t.Fatal("sbxAtLeast compares wrongly")
 	}
 }
+
+func TestWantsRunLog(t *testing.T) {
+	for _, tc := range []struct {
+		argv []string
+		want bool
+	}{
+		{nil, true},
+		{[]string{"--template", "dotnet10"}, true},
+		{[]string{"--rebuild"}, true},
+		{[]string{"--gh-token"}, true},
+		{[]string{"--no-log"}, false},
+		{[]string{"--dry-run"}, false},
+		{[]string{"--status"}, false},
+		{[]string{"--stop"}, false},
+		{[]string{"--exec"}, false},
+	} {
+		o, err := parseArgs(tc.argv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := wantsRunLog(o); got != tc.want {
+			t.Errorf("%v: wantsRunLog = %v, want %v", tc.argv, got, tc.want)
+		}
+	}
+}

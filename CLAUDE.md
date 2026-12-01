@@ -469,8 +469,10 @@ sbxup runs or the order of it. Things worth keeping in mind:
   `closeRunLog` runs in `main`, after `run` returns, so the whole `sbx run` session and the token refreshes
   of `keepFresh` are in it.
 - **Where:** `os.UserCacheDir()/sbxup/logs/<UTC>-<sandbox>.log`, mode `0600`, the newest `keepLogs` (20)
-  kept. `--log-file` appends and prunes nothing; `--no-log`, `--dry-run`, `--help`, `--version` and
-  `--self-update` write none. `curLog == nil` makes every call a no-op, which is what tests get.
+  kept, with no age limit. `--log-file` appends and prunes nothing. `wantsRunLog` decides: `--no-log`,
+  `--dry-run`, `--status`, `--stop` and `--exec` write none (the short commands would push the log of a start
+  out of the newest 20), and neither do `--help`, `--version` and `--self-update`, which return before it.
+  `curLog == nil` makes every call a no-op, which is what tests get.
 - **`step(label)`** prints `label…` and returns the function that ends it: it logs the duration and prints
   it when it reached `stepMinShown` (1 s). Steps are placed only where an sbx call really happens (start,
   hidden-directory check, restrictions, alt+v, git author, skills import, GitHub token), never on a path

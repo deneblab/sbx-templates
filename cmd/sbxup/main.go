@@ -105,7 +105,7 @@ Mounts are checked before anything is built: the home directory and credential d
 
 Run log: every run writes one file with each step, each sbx/git/bw/docker command and each GitHub
 call, with timings, to <user cache>/sbxup/logs/ (the newest 20 are kept; 'sbxup --status' shows where).
-Tokens, keys and passwords are replaced by [REDACTED]. --dry-run writes none.
+Tokens, keys and passwords are replaced by [REDACTED]. --dry-run, --status, --stop and --exec write none.
 
 Extra arguments are passed through to sbx. A new sandbox is created first ('sbx create --name'), so
 they go to 'sbx create', except --detach, --detach-keys, --new, --rm and everything after '--', which
@@ -268,6 +268,13 @@ func exitCode(err error) (code int, report bool) {
 	}
 }
 
+// wantsRunLog reports whether this run writes a run log. Not under --no-log or --dry-run, and not for the
+// short commands --status, --stop and --exec: only the newest keepLogs files are kept, so they would push out
+// the log of the start that is worth reading.
+func wantsRunLog(o *options) bool {
+	return !o.noLog && !o.dryRun && !o.status && !o.stop && !o.exec
+}
+
 func main() {
 	err := run(os.Args[1:])
 	closeRunLog(err)
@@ -297,7 +304,7 @@ func run(argv []string) error {
 	case o.selfUpdate:
 		return selfUpdate()
 	}
-	if !o.noLog && !o.dryRun {
+	if wantsRunLog(o) {
 		startRunLog(o.logFile, argv)
 	}
 	if o.init {
