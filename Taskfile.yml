@@ -26,7 +26,7 @@ tasks:
   "sbxup:build":
     desc: "Build sbxup for the current platform into ./bin"
     cmds:
-      - go build -trimpath -ldflags "-s -w -X main.version=$(abcversion -p semversion --project sbxup)" -o bin/sbxup ./cmd/sbxup
+      - go build -trimpath -ldflags "-s -w -X main.version=$(abcversion -p semversion --project sbxup)" -o bin/sbxup{{exeExt}} ./cmd/sbxup
 
   "sbxup:version":
     desc: "Show computed semver for sbxup (via abcversion)"

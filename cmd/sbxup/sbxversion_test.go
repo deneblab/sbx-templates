@@ -9,6 +9,8 @@ func TestParseSbxVersion(t *testing.T) {
 	for in, want := range map[string][3]int{
 		"sbx version 0.53.0\n": {0, 53, 0},
 		"v0.54.0-rc7":          {0, 54, 0},
+		// sbx 0.55 on Windows (2026-12-01): a commit hash and a build ID follow the version.
+		"sbx version v0.55.0 4e3a1998da25c1634f14e4c6ddc6ccefc9904449 (build 46438929366.1)\n": {0, 55, 0},
 		"Client Version: 0.48": {0, 48, 0},
 		"0.51.2 (abc123)":      {0, 51, 2},
 	} {

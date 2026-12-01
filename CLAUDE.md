@@ -611,8 +611,9 @@ nothing here may *require* 0.55:
   through `removeHint` (`sbx stop N` then `sbx rm N`); `sbx rm --force` would do both but does not exist
   before 0.55. Do not write a bare `sbx rm` in a new message.
 - **A saved mount whose source now resolves elsewhere stops the start (0.53/0.54, CVE-2026-126139).**
-  sbxup cannot see sbx's message through the interactive `sbx run`, so a failed resume and a failed start in
-  `applyHide` append `mountMovedHint` (`sbx umount N <source>:<target>`). `ensureCover` recreates every cover
+  A failed start in `applyHide` whose error mentions a mount appends `mountMovedHint`
+  (`sbx umount N <source>:<target>`). A failed `sbx run` gets no hint: its exit status is also the agent's
+  (leaving Claude Code gave `exit status 1` on a host), and sbx prints its own message there. `ensureCover` recreates every cover
   at the same path, so a cover should not trip it.
 - **New mounts overlapping sbx's own config, state or credential directories are refused (0.55).** The
   `hide:` covers live in `os.UserConfigDir()/sbxup/hide/`; **not yet verified on a host** that 0.55 accepts

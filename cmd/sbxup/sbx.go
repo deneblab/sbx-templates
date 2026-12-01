@@ -123,9 +123,11 @@ func removeHint(name string) string {
 	return fmt.Sprintf("'sbx stop %s' then 'sbx rm %s'", name, name)
 }
 
-// mountMovedHint is added when a sandbox does not start: since sbx 0.53/0.54 (CVE-2026-126139) a saved
-// mount whose source now resolves to a different directory stops the start, and the fix is to remove that
-// mount and mount the intended directory again.
+// mountMovedHint is added when starting a sandbox for hide: fails with an error about a mount: since sbx
+// 0.53/0.54 (CVE-2026-126139) a saved mount whose source now resolves to a different directory stops the
+// start, and the fix is to remove that mount and mount the intended directory again. Not added to a failed
+// `sbx run`: its exit status is also the agent's (exit status 1 when Claude Code is left), and sbx prints its
+// own message there.
 func mountMovedHint(sandbox string) string {
 	return fmt.Sprintf("if sbx says a saved mount's source resolves to a different directory, remove it with "+
 		"'sbx umount %s <source>:<target>' (sbxup mounts its hide: covers again on the next start) and run sbxup again", sandbox)

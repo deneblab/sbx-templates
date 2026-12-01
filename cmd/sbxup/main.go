@@ -469,10 +469,7 @@ func run(argv []string) error {
 	}
 	// Resume an existing sandbox rather than failing on "already exists".
 	fmt.Printf("Resuming existing sandbox: %s\n", existing)
-	if err := runSbx("run", "--name", existing); err != nil {
-		return fmt.Errorf("sbx run --name %s: %w; %s", existing, err, mountMovedHint(existing))
-	}
-	return nil
+	return runSbx("run", "--name", existing)
 }
 
 // initFlow writes a config, preferring one wired to a template from the latest templates-v*

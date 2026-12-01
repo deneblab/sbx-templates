@@ -548,7 +548,10 @@ func applyHide(sandbox string, hide []hidePath, fresh, dryRun bool) error {
 		err := sbxStart(sandbox)
 		end()
 		if err != nil {
-			return fmt.Errorf("cannot start the sandbox to hide directories: %v; %s", err, mountMovedHint(sandbox))
+			if strings.Contains(strings.ToLower(err.Error()), "mount") {
+				return fmt.Errorf("cannot start the sandbox to hide directories: %v; %s", err, mountMovedHint(sandbox))
+			}
+			return fmt.Errorf("cannot start the sandbox to hide directories: %v", err)
 		}
 		defer step("Checking the hidden directories")()
 		for _, h := range add {
