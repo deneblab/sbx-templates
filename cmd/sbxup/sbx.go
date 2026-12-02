@@ -50,6 +50,7 @@ var sbxList = func() []string {
 var sbxNames = func() []string {
 	if out, err := sbxOutput("ls", "--json"); err == nil {
 		if names, err := sandboxNamesJSON(out); err == nil {
+			sbxLsJSON = out
 			return names
 		}
 	}
@@ -58,6 +59,29 @@ var sbxNames = func() []string {
 		words = append(words, strings.Fields(line)...)
 	}
 	return words
+}
+
+// sbxLsJSON is the last `sbx ls --json` that sbxNames could read, so a later question about the same
+// sandbox (its mounts) costs no second call.
+var sbxLsJSON []byte
+
+// sandboxMounts returns the mounts `sbx ls --json` lists for a sandbox (`HOST:TARGET[:ro]`, the
+// workspace included), from the answer sbxNames already read. ok is false when that answer is missing
+// or does not hold the sandbox with a `mounts` list, so a caller cannot tell what is mounted.
+func sandboxMounts(name string) (mounts []string, ok bool) {
+	var rows []struct {
+		Name   string    `json:"name"`
+		Mounts *[]string `json:"mounts"`
+	}
+	if len(sbxLsJSON) == 0 || json.Unmarshal(sbxLsJSON, &rows) != nil {
+		return nil, false
+	}
+	for _, r := range rows {
+		if r.Name == name && r.Mounts != nil {
+			return *r.Mounts, true
+		}
+	}
+	return nil, false
 }
 
 // sandboxNamesJSON reads `sbx ls --json`: an array of objects with `name`.

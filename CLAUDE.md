@@ -204,9 +204,15 @@ workspace. Things worth keeping in mind:
   cannot approve itself and switching `:ro` to writable is a new question. `:ro` does not waive it.
 - **No is not an error, having no way to answer is.** Declining drops the outside mounts and starts anyway;
   no terminal, or input that ends before anything is typed, refuses. Nothing is asked when an existing
-  sandbox is resumed (its mounts are fixed and the run args are dropped, so `prepareMounts` prints a note
-  about `sbx rm`) or under `--dry-run`. Checks and approval run before a template is built, so a refusal
-  costs no minutes.
+  sandbox is resumed (its mounts are fixed and the run args are dropped) or under `--dry-run`. Checks and
+  approval run before a template is built, so a refusal costs no minutes.
+- **A resumed sandbox is told only what it lacks** (`reportResumedMounts`). `sbx ls --json` lists each
+  sandbox's `mounts` (`HOST:TARGET[:ro]`, the workspace included); `sbxNames` keeps that answer in
+  `sbxLsJSON`, so this costs no second call. `missingMounts` matches by target and mode, not host path
+  (sbx's spelling of it can differ from the resolved one). A note (`notef`: printed and logged) names
+  the missing mounts and `removeHint(<sandbox>)`; nothing missing is a log line only; no readable list
+  falls back to a general note. Before this, every resume printed the note, so a mount added to the
+  config later went unnoticed (SBXT-026 `logs/lg4`).
 - **The suffix rule** (`parseMountSpec`): the text after the last `:` when it holds no path separator and
   the colon is not a drive-letter colon. `:ro` is passed on, `:rw` is accepted and dropped (sbx knows no
   such suffix), anything else is an error, so `:r0` cannot mount a directory writable. `D:\data` and

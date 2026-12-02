@@ -54,6 +54,62 @@ func (m Mount) Mode() string {
 	return "read-write"
 }
 
+// reportResumedMounts says which configured mounts a resumed sandbox lacks. Mounts apply only when a
+// sandbox is created, so a mount added to the config later is silently absent; `sbx ls --json` lists
+// what the sandbox has, and only a difference is worth a note. Without that list the note is general.
+func reportResumedMounts(sandbox string, mounts []Mount) {
+	have, ok := sandboxMounts(sandbox)
+	if !ok {
+		notef("'mounts' only apply when a sandbox is created; %s keeps the mounts it has. To apply changes, "+
+			"remove it with %s (its own state is deleted, not your project files) and start again.", sandbox, removeHint(sandbox))
+		return
+	}
+	missing := missingMounts(mounts, have, runtime.GOOS)
+	if len(missing) == 0 {
+		logf("mounts: all %d configured mounts are in %s", len(mounts), sandbox)
+		return
+	}
+	labels := make([]string, len(missing))
+	for i, m := range missing {
+		labels[i] = m.Label() + " (" + m.Mode() + ")"
+	}
+	notef("%s was created without %s. Mounts apply only when a sandbox is created: remove it with %s "+
+		"(its own state is deleted, not your project files) and start again.",
+		sandbox, strings.Join(labels, ", "), removeHint(sandbox))
+}
+
+// missingMounts returns the configured mounts that have no entry in have, the `HOST:TARGET[:ro]` list
+// of `sbx ls --json`. An entry matches by target and mode: the host path is the one sbx was given, which
+// can be spelt differently from the resolved one here, and two directories never share a target.
+func missingMounts(want []Mount, have []string, goos string) []Mount {
+	type key struct {
+		target string
+		ro     bool
+	}
+	present := map[key]bool{}
+	for _, h := range have {
+		if _, target, ro, err := parseMountSpec(h); err == nil && target != "" {
+			present[key{target, ro}] = true
+		}
+	}
+	var missing []Mount
+	for _, m := range want {
+		target := m.Target
+		if target == "" {
+			t, err := sandboxPath(m.Path, goos)
+			if err != nil {
+				missing = append(missing, m)
+				continue
+			}
+			target = t
+		}
+		if !present[key{target, m.ReadOnly}] {
+			missing = append(missing, m)
+		}
+	}
+	return missing
+}
+
 // parseMountSpec splits `path[:target][:ro|:rw]`. `:ro` is what sbx understands; `:rw` is accepted so a
 // config can say what it does, and is dropped, since sbx knows no such suffix. Any other suffix is
 // an error: a typo such as `:r0` must not quietly mount a directory writable.
@@ -348,8 +404,8 @@ func approveMounts(mounts []Mount, project string, resuming, dryRun bool) ([]Mou
 }
 
 // prepareMounts resolves, checks and approves the configured mounts, and reports what will
-// happen. Refusals surface before any template is built.
-func prepareMounts(specs []string, project, cache string, resuming, dryRun bool) ([]Mount, error) {
+// happen to them. existing is the sandbox being resumed, or "" for a new one.
+func prepareMounts(specs []string, project, cache, existing string, dryRun bool) ([]Mount, error) {
 	if len(specs) == 0 {
 		return nil, nil
 	}
@@ -361,14 +417,14 @@ func prepareMounts(specs []string, project, cache string, resuming, dryRun bool)
 	if err != nil {
 		return nil, err
 	}
+	resuming := existing != ""
 	mounts, err = approveMounts(mounts, project, resuming, dryRun)
 	if err != nil {
 		return nil, err
 	}
 	if resuming && !dryRun {
 		if len(mounts) > 0 {
-			fmt.Println("Note: 'mounts' only apply when a sandbox is created. The existing sandbox keeps the mounts it " +
-				"has; to apply changes, remove it with " + removeHint("<name>") + " (its own state is deleted, not your project files).")
+			reportResumedMounts(existing, mounts)
 		}
 		return mounts, nil
 	}

@@ -231,6 +231,12 @@ func warnf(format string, a ...any) {
 	logf("WARNING: "+format, a...)
 }
 
+// notef prints a note for the user and writes it to the run log.
+func notef(format string, a ...any) {
+	fmt.Printf("Note: "+format+"\n", a...)
+	logf("note: "+format, a...)
+}
+
 func errorf(format string, a ...any) {
 	fmt.Fprintf(os.Stderr, "ERROR: "+format+"\n", a...)
 	logf("ERROR: "+format, a...)
@@ -396,7 +402,7 @@ func run(argv []string) error {
 		cachePath = filepath.Join(cwd, cfg.Cache)
 	}
 	// Mounts are checked and approved before a template is built, so a refusal costs no minutes.
-	mounts, err := prepareMounts(cfg.Mounts, cwd, cachePath, existing != "", o.dryRun)
+	mounts, err := prepareMounts(cfg.Mounts, cwd, cachePath, existing, o.dryRun)
 	if err != nil {
 		return err
 	}

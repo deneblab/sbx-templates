@@ -384,7 +384,7 @@ func TestPrepareMounts(t *testing.T) {
 	}
 
 	t.Run("nothing configured, nothing done", func(t *testing.T) {
-		got, err := prepareMounts(nil, project, "", false, false)
+		got, err := prepareMounts(nil, project, "", "", false)
 		if err != nil || got != nil {
 			t.Fatalf("got (%+v, %v)", got, err)
 		}
@@ -393,7 +393,7 @@ func TestPrepareMounts(t *testing.T) {
 	t.Run("resolves and approves", func(t *testing.T) {
 		stubApproval(t, true, true, true)
 		useHome(t)
-		got, err := prepareMounts([]string{"~/libs:ro"}, project, "", false, false)
+		got, err := prepareMounts([]string{"~/libs:ro"}, project, "", "", false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -405,7 +405,7 @@ func TestPrepareMounts(t *testing.T) {
 	t.Run("a refusal comes before anything is approved", func(t *testing.T) {
 		asked := stubApproval(t, true, true, true)
 		useHome(t)
-		if _, err := prepareMounts([]string{"~"}, project, "", false, false); err == nil {
+		if _, err := prepareMounts([]string{"~"}, project, "", "", false); err == nil {
 			t.Fatal("the home directory was accepted")
 		}
 		if *asked != 0 {
@@ -446,5 +446,57 @@ func TestLoadConfigMounts(t *testing.T) {
 		if _, err := loadConfig("c.yaml"); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
+	}
+}
+
+func TestMissingMounts(t *testing.T) {
+	// The shape sbx 0.55 lists on a Windows host (sbx ls --json, SBXT-026 logs/lg4).
+	have := []string{
+		`W:\deneblab\sbx-templates:/w/deneblab/sbx-templates`,
+		`C:\Users\u\AppData\Local\DockerSandboxes\sandboxes\state\agent-skills:/home/agent/.claude/skills:ro`,
+		`C:\Users\u\AppData\Roaming\sbxup\hide\x\5b777964338e:/w/deneblab/sbx-templates/dev:ro`,
+		`W:\deneblab\sbx-templates\.sbx-cache`,
+	}
+	logs := Mount{Path: `C:\Users\u\AppData\Local\sbxup\logs`, Target: "/mnt/sbxup-logs", ReadOnly: true}
+	skills := Mount{Path: `C:\elsewhere\skills`, Target: "/home/agent/.claude/skills", ReadOnly: true}
+	skillsRW := Mount{Path: `C:\elsewhere\skills`, Target: "/home/agent/.claude/skills"}
+	sameHost := Mount{Path: `W:\deneblab\sbx-templates`}
+	unc := Mount{Path: `\\server\share`}
+
+	got := missingMounts([]Mount{logs, skills, skillsRW, sameHost, unc}, have, "windows")
+	want := []Mount{logs, skillsRW, unc}
+	if len(got) != len(want) {
+		t.Fatalf("missing = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("missing[%d] = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if got := missingMounts([]Mount{{Path: "/home/u/libs", ReadOnly: true}}, []string{"/home/u/libs:/home/u/libs:ro"}, "linux"); len(got) != 0 {
+		t.Errorf("linux: missing = %+v", got)
+	}
+}
+
+func TestSandboxMounts(t *testing.T) {
+	orig := sbxLsJSON
+	t.Cleanup(func() { sbxLsJSON = orig })
+
+	sbxLsJSON = nil
+	if _, ok := sandboxMounts("a"); ok {
+		t.Error("no sbx ls answer counted as known")
+	}
+	sbxLsJSON = []byte(`[{"name":"a","mounts":["/x:/x"]},{"name":"b"},{"name":"c","mounts":[]}]`)
+	if m, ok := sandboxMounts("a"); !ok || len(m) != 1 || m[0] != "/x:/x" {
+		t.Errorf("a: %v, %v", m, ok)
+	}
+	if _, ok := sandboxMounts("b"); ok {
+		t.Error("b has no mounts field, yet counted as known")
+	}
+	if m, ok := sandboxMounts("c"); !ok || len(m) != 0 {
+		t.Errorf("c: %v, %v", m, ok)
+	}
+	if _, ok := sandboxMounts("d"); ok {
+		t.Error("an unlisted sandbox counted as known")
 	}
 }
