@@ -383,7 +383,10 @@ func approveMounts(mounts []Mount, project string, resuming, dryRun bool) ([]Mou
 	if !isInteractive() {
 		return nil, fmt.Errorf(errMountsNotApproved, strings.Join(names, ", "))
 	}
+	logf("mounts: asking whether to mount %s", strings.Join(names, ", "))
+	asked := logNow()
 	yes, answered := askMounts("Mount them? [y/N] ")
+	logf("mounts: answer after %.3fs: yes=%t answered=%t", logNow().Sub(asked).Seconds(), yes, answered)
 	if !answered {
 		return nil, fmt.Errorf(errMountsNotApproved, strings.Join(names, ", "))
 	}
