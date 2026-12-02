@@ -166,6 +166,7 @@ func TestEnsureCover(t *testing.T) {
 type fakeHide struct {
 	mountFail, sudoFail, notRunningOnce bool
 	noMntHost, leak, findmntFail        bool
+	startNotRunning                     int
 	calls, notices                      []string
 	mounts                              []sbxMountInfo
 }
@@ -188,7 +189,14 @@ func (f *fakeHide) install(t *testing.T) {
 		sbxStart, sbxMount, sbxUmount, dropSudo, sbxExecStdin = origStart, origMount, origUmount, origSudo, origExec
 		sbxFindmnt, sbxListDir = origFind, origLs
 	})
-	sbxStart = func(s string) error { f.calls = append(f.calls, "start "+s); return nil }
+	sbxStart = func(s string) error {
+		f.calls = append(f.calls, "start "+s)
+		if f.startNotRunning > 0 {
+			f.startNotRunning--
+			return errors.New("sbx exec " + s + " true: exit status 255 ✓ sandbox " + s + " — started\ncontainer " + s + " is not running")
+		}
+		return nil
+	}
 	sbxMount = func(s, src, target string) error {
 		f.calls = append(f.calls, "mount "+s+" "+target)
 		if f.notRunningOnce {
@@ -426,6 +434,22 @@ func TestApplyHideFailures(t *testing.T) {
 	capture(t, func() { err = applyHide("app.claude", []hidePath{hp("dev")}, true, false) })
 	if err != nil || f3.count("start ") != 2 || f3.count("mount app.claude /w/app/dev") != 2 {
 		t.Fatalf("not running: %v %v", f3.calls, err)
+	}
+
+	// The start itself says "not running" (lg3): one more start, then the covers.
+	f4 := &fakeHide{startNotRunning: 1}
+	f4.install(t)
+	capture(t, func() { err = applyHide("app.claude", []hidePath{hp("dev")}, true, false) })
+	if err != nil || f4.count("start ") != 2 || f4.count("mount app.claude /w/app/dev") != 1 {
+		t.Fatalf("start not running: %v %v", f4.calls, err)
+	}
+	// Twice in a row is an error, without the mount hint, and nothing is mounted.
+	f5 := &fakeHide{startNotRunning: 2}
+	f5.install(t)
+	capture(t, func() { err = applyHide("app.claude", []hidePath{hp("dev")}, true, false) })
+	if err == nil || !strings.Contains(err.Error(), "cannot start the sandbox") || strings.Contains(err.Error(), "umount") ||
+		f5.count("start ") != 2 || f5.count("mount ") != 0 {
+		t.Fatalf("start not running twice: %v %v", f5.calls, err)
 	}
 }
 

@@ -386,6 +386,18 @@ func hideNotice(hide []hidePath, sudoOff bool) string {
 	return b.String()
 }
 
+// startSandbox starts the sandbox, once more when sbx reports it not running. On a host (sbx 0.55, SBXT-026
+// logs/lg3) a 66 s start printed "started", then "container … is not running" and exit 255; the VM kernel
+// had come up a second before, and the next attempt a minute later took 2 s.
+func startSandbox(sandbox string) error {
+	err := sbxStart(sandbox)
+	if err != nil && strings.Contains(err.Error(), "not running") {
+		logf("start: sandbox not running after the start, starting it again")
+		err = sbxStart(sandbox)
+	}
+	return err
+}
+
 // mountCover mounts one cover, retrying once when the sandbox stopped between the start and the mount
 // (seen on a host).
 func mountCover(sandbox, cover, target string) error {
@@ -545,7 +557,7 @@ func applyHide(sandbox string, hide []hidePath, fresh, dryRun bool) error {
 			return nil
 		}
 		end := step("Starting the sandbox")
-		err := sbxStart(sandbox)
+		err := startSandbox(sandbox)
 		end()
 		if err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "mount") {

@@ -378,7 +378,8 @@ SBXT-011, GitHub #2. Things worth keeping in mind:
   `sudoDropped`, notice).
 - **Order.** New sandbox: `sbx create` → restrictions → `applyHide` (`sbx exec <s> true` to start it, since
   `sbx mount` needs a running sandbox and there is no `sbx start`; mount; drop sudo; notice) → token →
-  `sbx run`. A mount that hits "not running" is retried once after another start (seen on a host).
+  `sbx run`. A start or a mount that hits "not running" is retried once after another start (both seen on a host;
+  the start: `startSandbox`, SBXT-026 `logs/lg3`).
   Resume: only the difference to the record (`sbx umount` works on a stopped sandbox, no start needed).
 - **Every path to a hidden directory is covered, and checked on every start** (`coverEverywhere`). On a host
   the first dynamic `sbx mount` brought `/mnt/host` (virtiofs, source `host`, every allowlisted host path, the
