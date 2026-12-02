@@ -9,8 +9,8 @@ cache: .sbx-cache
 # Extra host directories mounted into the sandbox; append :ro for read-only.
 # Directories outside the project are approved once; your home directory and
 # credential directories such as ~/.ssh are refused.
-# mounts:
-#   - ../shared-libs:ro
+mounts:
+  - ~/AppData/Local/sbxup/logs:/mnt/sbxup-logs:ro
 
 # GitHub token for the sandbox from your own login: run 'sbxup --gh-login' once per
 # machine, then no password and no key. It acts as you with the app's permissions, in
