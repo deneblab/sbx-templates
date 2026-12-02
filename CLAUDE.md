@@ -478,18 +478,22 @@ sbxup runs or the order of it. Things worth keeping in mind:
   hidden-directory check, restrictions, alt+v, git author, skills import, GitHub token), never on a path
   that a record makes free, and never under `--dry-run`.
 - **sbx's own log after a slow step.** When a step (or `sbx create`) took `slowStep` (15 s) or longer and
-  `checkSbxVersion` read 0.55 or newer (`sbxAtLeast`), `logDaemonAfterSlow` appends the last 100 lines of
-  `sbx daemon logs` to the run log: ours says how long sbx took, the daemon's says what it was doing. Nothing
-  is printed; an older or unknown sbx, a fast step or no run log costs no call. The lines go through `logf`,
-  so they are redacted too. Seam: `sbxDaemonLogs`. **Not yet verified on a host**: the real output of
-  `sbx daemon logs`.
+  `checkSbxVersion` read 0.55 or newer (`sbxAtLeast`), `logDaemonAfterSlow` appends the lines of
+  `sbx daemon logs --tail 5000` written during that step (`daemonLinesSince`: from `daemonLogMargin`, 2 s,
+  before it, by each JSON line's `time`; the repeated `version` field is dropped; capped at 128 KB, head and
+  tail kept) and says whether the tail reached back to the step's start. Ours says how long sbx took, the
+  daemon's says what it was doing. A plain tail of 100 lines covered only the last 1.3 s of a 67 s start
+  (SBXT-026, `logs/lg2`). Nothing is printed; an older or unknown sbx, a fast step or no run log costs no
+  call. The lines go through `logf`, so they are redacted too. Seam: `sbxDaemonLogs`. The daemon writes one
+  JSON object per line, `time` in the host's zone (seen on a host, sbx 0.55.0).
 - **The session's exit status is not an error.** `sbx run` (and the shell of `--exec`) exits with the agent's
   status: leaving Claude Code gives 1 (seen on a host). `sessionExit` turns an `*exec.ExitError` from these
   calls into a `sessionError`, and `main` exits with that code without `ERROR:` or the log path; the log
   says `exit: ok, the session ended with exit status N`. sbx not found, `sbx create` failing and every
   error of sbxup itself still print `ERROR:`.
-- **Verified on a Windows host** (2026-12-01, sbx 0.55.0): per-step timings in SBXT-026 (`logs/lg1`). The
-  cold case (after a host reboot) is still to be recorded.
+- **Verified on a Windows host** (2026-12-01/02, sbx 0.55.0): per-step timings in SBXT-026 (`logs/lg1`, `logs/lg2`). The
+  cold case (first start with a cold daemon: 83 s, of which sbx's start 67 s) is recorded; what sbx does in those
+  67 s needs the windowed daemon log of the next cold start.
 
 ## Local Templates Without Docker Hub
 
@@ -629,8 +633,9 @@ nothing here may *require* 0.55:
   (leaving Claude Code gave `exit status 1` on a host), and sbx prints its own message there. `ensureCover` recreates every cover
   at the same path, so a cover should not trip it.
 - **New mounts overlapping sbx's own config, state or credential directories are refused (0.55).** The
-  `hide:` covers live in `os.UserConfigDir()/sbxup/hide/`; **not yet verified on a host** that 0.55 accepts
-  them there. If it does not, `hide:` stops working on 0.55 and the covers must move.
+  `hide:` covers live in `os.UserConfigDir()/sbxup/hide/`; **sbx 0.55.0 accepts them there** (Windows host,
+  2026-12-02, SBXT-026 `logs/lg2`). Its daemon warns per cover `enable policy cache … failed to watch …:
+  Incorrect function. (0x80070001)`; the covers work regardless.
 - **After a build** with older versions of the template still registered, sbxup points to
   `sbx template prune --dry-run` (0.55); it never prunes itself.
 - **Clone mode:** since 0.54 `git fetch sandbox-<name>` goes through the daemon socket and needs the sandbox

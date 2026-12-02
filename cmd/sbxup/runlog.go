@@ -11,6 +11,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -375,7 +376,16 @@ var stepMinShown = time.Second
 // log says how long sbx took, the daemon's log says what it was doing meanwhile.
 var slowStep = 15 * time.Second
 
-const daemonLogLines = "100"
+// daemonLogLines is how far back `sbx daemon logs --tail` reads. It must cover the whole slow step, not
+// only its end: 100 lines held just the last 1.3 s of a 67 s start (SBXT-026, logs/lg2), since booting the
+// VM alone writes about 60. What lies before the step is dropped again by daemonLinesSince.
+const daemonLogLines = "5000"
+
+// daemonLogMargin is how long before the step the daemon's lines are kept, for a request sent just before.
+const daemonLogMargin = 2 * time.Second
+
+// daemonLogMax caps what one slow step adds to the run log; the start and the end of the window are kept.
+const daemonLogMax = 128 << 10
 
 // sbxDaemonLogs reads the last lines of the sbx daemon's log (`sbx daemon logs`, sbx 0.55+). A variable
 // for tests. Not through outputOf: its output is kept whole here, not trimmed to maxLoggedOutput.
@@ -383,24 +393,66 @@ var sbxDaemonLogs = func() ([]byte, error) {
 	return exec.Command("sbx", "daemon", "logs", "--tail", daemonLogLines).Output()
 }
 
-// logDaemonAfterSlow adds the daemon's last log lines to the run log when what just ended took slowStep or
-// longer. Only with a run log and sbx 0.55+; nothing is printed on the screen, and a failure is a log line.
+// daemonVersionField is the sbx version the daemon repeats on every line; the run log has it once already.
+var daemonVersionField = regexp.MustCompile(`,"version":"[^"]*"|"version":"[^"]*",`)
+
+// daemonLinesSince keeps the daemon's lines from since on. A line is one JSON object whose "time" is
+// RFC 3339 in the host's zone (`"2026-12-02T08:13:53.69+07:00"`); a line without a readable time belongs
+// to the line before it. oldest is the time of the first line read, so the log can say whether the tail
+// reached back to the start of the step.
+func daemonLinesSince(out string, since time.Time) (kept []string, total int, oldest time.Time) {
+	keep := false
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		total++
+		var rec struct {
+			Time string `json:"time"`
+		}
+		if json.Unmarshal([]byte(line), &rec) == nil {
+			if t, err := time.Parse(time.RFC3339Nano, rec.Time); err == nil {
+				if oldest.IsZero() {
+					oldest = t
+				}
+				keep = !t.Before(since)
+			}
+		}
+		if keep {
+			kept = append(kept, daemonVersionField.ReplaceAllString(line, ""))
+		}
+	}
+	return kept, total, oldest
+}
+
+// logDaemonAfterSlow adds the daemon's log lines written during what just ended to the run log, when it
+// took slowStep or longer. Only with a run log and sbx 0.55+; nothing is printed on the screen, and a
+// failure is a log line.
 func logDaemonAfterSlow(what string, d time.Duration) {
 	if curLog == nil || d < slowStep || !sbxAtLeast([3]int{0, 55, 0}) {
 		return
 	}
 	started := logNow()
+	since := started.Add(-d - daemonLogMargin)
 	out, err := sbxDaemonLogs()
 	if err != nil {
 		logf("sbx daemon logs after %q (%.1fs): %v", what, d.Seconds(), err)
 		return
 	}
-	s := strings.TrimSpace(string(out))
-	if len(s) > 32<<10 {
-		s = "…" + s[len(s)-32<<10:]
+	kept, total, oldest := daemonLinesSince(string(out), since)
+	reach := "the tail starts before the step"
+	if oldest.IsZero() {
+		reach = "no line with a time"
+	} else if oldest.After(since) {
+		reach = fmt.Sprintf("the tail starts %.1fs into the step, the beginning is missing", oldest.Sub(since).Seconds())
 	}
-	logf("sbx daemon logs --tail %s after %q took %.1fs (read in %.3fs):\n%s", daemonLogLines, what, d.Seconds(),
-		logNow().Sub(started).Seconds(), s)
+	s := strings.Join(kept, "\n")
+	if len(s) > daemonLogMax {
+		s = s[:daemonLogMax/2] + "\n…(" + strconv.Itoa(len(s)-daemonLogMax) + " bytes left out)…\n" + s[len(s)-daemonLogMax/2:]
+	}
+	logf("sbx daemon logs after %q took %.1fs (read in %.3fs): %d of %d lines since %s; %s:\n%s", what,
+		d.Seconds(), logNow().Sub(started).Seconds(), len(kept), total, since.Format("15:04:05.000Z07:00"), reach, s)
 }
 
 // step prints what sbxup is about to do, so a slow step is not a frozen screen, and returns the

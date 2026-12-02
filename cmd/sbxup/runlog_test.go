@@ -329,7 +329,12 @@ func TestDaemonLogsAfterASlowStep(t *testing.T) {
 	calls := 0
 	sbxDaemonLogs = func() ([]byte, error) {
 		calls++
-		return []byte("daemon: starting backend\ndaemon: token ghs_" + strings.Repeat("d", 36) + "\n"), nil
+		// The daemon writes in the host's zone; the step of 23 s ends at clock (12:00:00Z + 2 s + 23 s).
+		return []byte(`{"time":"2026-12-01T18:59:59+07:00","msg":"an older line","version":"v0.55.0 x"}
+{"time":"2026-12-01T19:00:01.5+07:00","msg":"daemon: starting backend","version":"v0.55.0 x"}
+  continuation of the line before
+{"time":"2026-12-01T19:00:20+07:00","msg":"daemon: token ghs_` + strings.Repeat("d", 36) + `"}
+`), nil
 	}
 	run := func(d time.Duration) {
 		captureStdout(t, func() {
@@ -360,8 +365,26 @@ func TestDaemonLogsAfterASlowStep(t *testing.T) {
 	if !strings.Contains(text, `after "Starting the sandbox" took 23.0s`) || !strings.Contains(text, "daemon: starting backend") {
 		t.Fatalf("log lacks the daemon's lines:\n%s", text)
 	}
+	if strings.Contains(text, "an older line") || !strings.Contains(text, "continuation of the line before") {
+		t.Fatalf("the window of the step is wrong:\n%s", text)
+	}
+	if strings.Contains(text, "v0.55.0 x") || !strings.Contains(text, "3 of 4 lines") || strings.Contains(text, ",}") {
+		t.Fatalf("version field kept or counts wrong:\n%s", text)
+	}
+	if !strings.Contains(text, "the tail starts before the step") {
+		t.Fatalf("the log does not say the tail covers the step:\n%s", text)
+	}
 	if strings.Contains(text, "ghs_ddd") {
 		t.Fatalf("a token from the daemon's log reached the run log:\n%s", text)
+	}
+}
+
+func TestDaemonLinesSinceMissesTheStart(t *testing.T) {
+	since := time.Date(2026, 12, 2, 1, 12, 47, 0, time.UTC)
+	kept, total, oldest := daemonLinesSince(`{"time":"2026-12-02T08:13:53.69+07:00","msg":"a"}
+{"time":"2026-12-02T08:13:55+07:00","msg":"b"}`, since)
+	if len(kept) != 2 || total != 2 || !oldest.After(since) {
+		t.Fatalf("kept %d of %d, oldest %v", len(kept), total, oldest)
 	}
 }
 
