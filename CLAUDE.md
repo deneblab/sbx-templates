@@ -492,9 +492,10 @@ sbxup runs or the order of it. Things worth keeping in mind:
   calls into a `sessionError`, and `main` exits with that code without `ERROR:` or the log path; the log
   says `exit: ok, the session ended with exit status N`. sbx not found, `sbx create` failing and every
   error of sbxup itself still print `ERROR:`.
-- **Verified on a Windows host** (2026-12-01/02, sbx 0.55.0): per-step timings in SBXT-026 (`logs/lg1`, `logs/lg2`). The
-  cold case (first start with a cold daemon: 83 s, of which sbx's start 67 s) is recorded; what sbx does in those
-  67 s needs the windowed daemon log of the next cold start.
+- **Verified on a Windows host** (2026-12-01/02, sbx 0.55.0): per-step timings in SBXT-026 (`logs/lg1`-`lg3`). The
+  slow starts (~23 s or ~65 s, cold 83 s) were not sbxup's: sbx's shim waited one 21 s TCP timeout per unreachable
+  mapped network drive before booting the VM (found with Process Monitor). With the drives disconnected, the first
+  start after a reboot took 3.4 s.
 
 ## Local Templates Without Docker Hub
 
