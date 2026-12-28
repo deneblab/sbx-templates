@@ -367,8 +367,18 @@ over HTTPS, the GitHub API writes that create commits (contents, git/*, merges),
 
 `hide: [dev]` keeps project directories (typically git-ignored, filled by hand) out of the agent's reach
 while it works live on the rest of the repository. `sbx` mounts a workspace only whole, so each path is
-covered by `sbx mount <sandbox> <cover>:<target>:ro` and the agent loses sudo. Design and host evidence:
-SBXT-011, GitHub #2. Things worth keeping in mind:
+covered by a read-only mount of a directory holding only `HIDDEN.txt`, and the agent loses sudo. Design and
+host evidence: SBXT-011, GitHub #2; SBXT-028, GitHub #11. Things worth keeping in mind:
+
+- **The covers of a new sandbox go into `sbx create`** (`createCovers`: `<cover>:<target>:ro`, the last
+  workspaces). sbx 0.57 refuses `sbx mount` for a target inside a mounted workspace (`cannot mount while another
+  volume is mounted on …`), so on 0.2.38 no new sandbox with a `dev` started. Which sbx version began refusing
+  is unknown (0.48 did not). `sbx mount` stays for what is missing: a sandbox of an older sbx, a new entry on
+  resume, an extra path. When sbx refuses, `nestedMountHint` says to recreate the sandbox.
+- **Covers from the create are recognised in the mount table** (`adoptCovers`, `findmnt` after the start), not
+  by "just created": a start interrupted after `sbx create` left no record. They are recorded with `atCreate`.
+  Dropping such an entry tries `sbx umount`, and keeps the cover's directory, since a saved mount without its
+  source stops the start. **Not verified on a host:** whether `sbx umount` removes a mount made at the create.
 
 - **The cover is a boundary only without sudo.** On a Windows host (sbx 0.48) `sudo umount` removed it and
   the agent wrote into the host's real `dev`. `dropSudo` runs `sudo -n rm -f /etc/sudoers.d/agent` and checks
@@ -382,8 +392,9 @@ SBXT-011, GitHub #2. Things worth keeping in mind:
   not cache: sbx refuses to start a sandbox whose saved mount lost its source, and `ensureCover` recreates
   every cover before each start. The record `…/hide/<sandbox>.json` sits beside them (mounts made,
   `sudoDropped`, notice).
-- **Order.** New sandbox: `sbx create` → restrictions → `applyHide` (`sbx exec <s> true` to start it, since
-  `sbx mount` needs a running sandbox and there is no `sbx start`; mount; drop sudo; notice) → token →
+- **Order.** New sandbox: covers' directories → `sbx create` → restrictions → `applyHide` (`sbx exec <s> true` to
+  start it, since the check and `sbx mount` need a running sandbox and there is no `sbx start`; adopt or mount;
+  check; drop sudo; notice) → token →
   `sbx run`. A start or a mount that hits "not running" is retried once after another start (both seen on a host;
   the start: `startSandbox`, SBXT-026 `logs/lg3`).
   Resume: only the difference to the record (`sbx umount` works on a stopped sandbox, no start needed).
@@ -412,7 +423,9 @@ SBXT-011, GitHub #2. Things worth keeping in mind:
   adding an entry made two more covers, and removing it took away exactly those two and their directories while
   the `dev` covers kept working. **Linux (WSL, repo on the WSL disk)** behaves the same: `/mnt/host` appears
   there too and gets its cover from `~/.config/sbxup/hide/`, case variants do not exist, and both covers come
-  back after a restart. **Not yet verified:** macOS.
+  back after a restart. **sbx 0.57 on Windows** (2026-12-29, plain `sbx`, SBXT-028): a cover passed to `sbx create`
+  shows only `HIDDEN.txt`, comes back after `sbx stop` + start, and `/mnt/host` does not appear. **Not yet
+  verified:** macOS; a cover at the create for a directory missing on the host.
 
 ### Image paste: `alt+v` (`keybindings.go`)
 

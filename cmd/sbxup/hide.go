@@ -1,9 +1,14 @@
 package main
 
 // Hidden directories (`hide:` in the config): each path is covered inside the sandbox by a read-only
-// `sbx mount` of an sbxup-owned directory holding only HIDDEN.txt, and the agent loses sudo, because
+// mount of an sbxup-owned directory holding only HIDDEN.txt, and the agent loses sudo, because
 // `sudo umount` removes a cover (checked on a Windows host with sbx 0.48). The host's directory stays
 // where it is and untouched; git does not notice, since such directories are git-ignored.
+//
+// The covers of a new sandbox are extra workspaces of `sbx create` (createCovers). `sbx mount` is only for
+// what is missing later: sbx 0.57 refuses it for a target inside a mounted workspace ("cannot mount while
+// another volume is mounted on …"), while the same target passed to `sbx create` works, comes back after
+// stop/start and brings no /mnt/host (checked on a Windows host, SBXT-028).
 //
 // Facts from the host this rests on:
 //   - `sbx mount` needs a running sandbox ("409 … is not running"); `sbx exec <s> true` starts one, and
@@ -145,6 +150,24 @@ func ensureCover(sandbox, target string) (string, error) {
 		}
 	}
 	return filepath.EvalSymlinks(dir)
+}
+
+// createCovers prepares the cover of every hidden directory and returns them as workspaces for `sbx create`.
+// Dry-run returns the same arguments and creates nothing.
+func createCovers(sandbox string, hide []hidePath, dryRun bool) ([]string, error) {
+	prepare := ensureCover
+	if dryRun {
+		prepare = coverDir
+	}
+	var specs []string
+	for _, h := range hide {
+		cover, err := prepare(sandbox, h.Target)
+		if err != nil {
+			return nil, fmt.Errorf("cannot prepare the cover for %s: %v", h.Entry, err)
+		}
+		specs = append(specs, Mount{Path: cover, Target: h.Target, ReadOnly: true}.Spec())
+	}
+	return specs, nil
 }
 
 func sbxCmd(args ...string) error {
@@ -297,11 +320,13 @@ func coveredAt(alias string, mounts []sbxMountInfo) bool {
 }
 
 // hideMount is one cover sbxup made. Of is the configured target an extra cover belongs to (another
-// path to the same host directory); empty for the configured target itself.
+// path to the same host directory); empty for the configured target itself. AtCreate marks a cover that was
+// already in the sandbox when sbxup looked, so one made by `sbx create`.
 type hideMount struct {
-	Cover  string `json:"cover"`
-	Target string `json:"target"`
-	Of     string `json:"of,omitempty"`
+	Cover    string `json:"cover"`
+	Target   string `json:"target"`
+	Of       string `json:"of,omitempty"`
+	AtCreate bool   `json:"atCreate,omitempty"`
 }
 
 func (m hideMount) owner() string {
@@ -410,6 +435,38 @@ func mountCover(sandbox, cover, target string) error {
 	return err
 }
 
+// nestedMountHint is added when sbx refuses a cover because its target lies inside a mounted workspace (sbx
+// 0.57). Only `sbx create` can place such a cover, so an existing sandbox has to be made again.
+func nestedMountHint(sandbox string, err error) string {
+	if !strings.Contains(err.Error(), "another volume is mounted") {
+		return ""
+	}
+	return fmt.Sprintf("; this sbx can cover a directory of the project only when the sandbox is created: remove it with %s "+
+		"(its own state is deleted, not your project files) and start again", removeHint(sandbox))
+}
+
+// adoptCovers records the covers `sbx create` made and returns the entries that still need `sbx mount`. It
+// goes by the sandbox's mount table, not by "just created", so a start interrupted after the create is
+// picked up by the next one.
+func adoptCovers(sandbox string, add []hidePath, covers map[string]string, rec *hideRecord) ([]hidePath, error) {
+	if len(add) == 0 {
+		return nil, nil
+	}
+	mounts, err := sbxFindmnt(sandbox)
+	if err != nil {
+		return nil, fmt.Errorf("cannot list the sandbox's mounts to check the hidden directories (%v); not starting the sandbox", err)
+	}
+	var missing []hidePath
+	for _, h := range add {
+		if coveredAt(h.Target, mounts) {
+			rec.Mounts = append(rec.Mounts, hideMount{Cover: covers[h.Target], Target: h.Target, AtCreate: true})
+		} else {
+			missing = append(missing, h)
+		}
+	}
+	return missing, nil
+}
+
 // coverEverywhere covers every other path to the hidden directories and then checks each path shows only
 // HIDDEN.txt. On a host (sbx 0.48) the cover on the workspace path was not enough: the first dynamic
 // `sbx mount` brings /mnt/host, where the same directory was readable. A new cover can bring new paths, so
@@ -454,7 +511,7 @@ func coverEverywhere(sandbox string, hide []hidePath, rec *hideRecord) error {
 				return fmt.Errorf("cannot prepare a cover for %s (%v); not starting the sandbox", x.alias, err)
 			}
 			if err := mountCover(sandbox, cover, x.alias); err != nil {
-				return fmt.Errorf("cannot cover %s, another path to a hidden directory (%v); not starting the sandbox", x.alias, err)
+				return fmt.Errorf("cannot cover %s, another path to a hidden directory (%v); not starting the sandbox%s", x.alias, err, nestedMountHint(sandbox, err))
 			}
 			rec.Mounts = append(rec.Mounts, hideMount{Cover: cover, Target: x.alias, Of: x.of})
 		}
@@ -504,6 +561,9 @@ func applyHide(sandbox string, hide []hidePath, fresh, dryRun bool) error {
 			fmt.Printf("[dry-run] sbx exec %s true\n", sandbox)
 		}
 		for _, h := range add {
+			if fresh {
+				break // part of the `sbx create` line
+			}
 			cover, err := coverDir(sandbox, h.Target)
 			if err != nil {
 				return err
@@ -528,11 +588,19 @@ func applyHide(sandbox string, hide []hidePath, fresh, dryRun bool) error {
 		}
 		// Left in place, a cover only hides more, so a failure here is a warning.
 		if err := sbxUmount(sandbox, m.Cover, m.Target); err != nil {
-			warnf("cannot stop hiding %s: %v", m.Target, err)
+			hint := ""
+			if m.AtCreate {
+				hint = "; it was hidden when the sandbox was created, so remove the sandbox with " + removeHint(sandbox) + " and start again"
+			}
+			warnf("cannot stop hiding %s: %v%s", m.Target, err, hint)
 			kept = append(kept, m)
 			continue
 		}
-		os.RemoveAll(m.Cover)
+		// Not checked on a host: whether sbx forgets a mount made by `sbx create`. If it did not, a missing
+		// source would keep the sandbox from starting, so that cover's directory stays.
+		if !m.AtCreate {
+			os.RemoveAll(m.Cover)
+		}
 		removed = true
 	}
 	rec.Mounts = kept
@@ -566,9 +634,13 @@ func applyHide(sandbox string, hide []hidePath, fresh, dryRun bool) error {
 			return fmt.Errorf("cannot start the sandbox to hide directories: %v", err)
 		}
 		defer step("Checking the hidden directories")()
-		for _, h := range add {
+		missing, err := adoptCovers(sandbox, add, covers, &rec)
+		if err != nil {
+			return err
+		}
+		for _, h := range missing {
 			if err := mountCover(sandbox, covers[h.Target], h.Target); err != nil {
-				return fmt.Errorf("cannot hide %s (%v); not starting the sandbox with it visible", h.Entry, err)
+				return fmt.Errorf("cannot hide %s (%v); not starting the sandbox with it visible%s", h.Entry, err, nestedMountHint(sandbox, err))
 			}
 			rec.Mounts = append(rec.Mounts, hideMount{Cover: covers[h.Target], Target: h.Target})
 		}

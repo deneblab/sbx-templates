@@ -451,6 +451,11 @@ func run(argv []string) error {
 	if existing == "" {
 		createExtra, rest := splitRunArgs(o.extra)
 		runExtra = rest
+		covers, err := createCovers(sandbox, hide, o.dryRun)
+		if err != nil {
+			return err
+		}
+		workspaces = append(workspaces, covers...)
 		args := buildCreateArgs(template, agent, sandbox, cloneEnabled, workspaces, createExtra)
 		if o.dryRun {
 			fmt.Printf("[dry-run] sbx %s\n", strings.Join(args, " "))
@@ -466,7 +471,7 @@ func run(argv []string) error {
 			return nil
 		}
 		started := logNow()
-		err := runSbx(args...)
+		err = runSbx(args...)
 		logDaemonAfterSlow("sbx create", logNow().Sub(started))
 		if err != nil {
 			return fmt.Errorf("sbx create failed: %w", err)

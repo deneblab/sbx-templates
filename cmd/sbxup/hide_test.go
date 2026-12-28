@@ -166,6 +166,8 @@ func TestEnsureCover(t *testing.T) {
 type fakeHide struct {
 	mountFail, sudoFail, notRunningOnce bool
 	noMntHost, leak, findmntFail        bool
+	refuseNested                        bool // sbx 0.57: no `sbx mount` inside a mounted workspace
+	umountFail                          bool
 	startNotRunning                     int
 	calls, notices                      []string
 	mounts                              []sbxMountInfo
@@ -206,6 +208,9 @@ func (f *fakeHide) install(t *testing.T) {
 		if f.mountFail {
 			return errors.New("refused")
 		}
+		if f.refuseNested && strings.HasPrefix(target, "/w/app/") {
+			return errors.New(`exit status 1 error: mount: cannot mount while another volume is mounted on "/w/app"`)
+		}
 		if _, err := os.Stat(filepath.Join(src, "HIDDEN.txt")); err != nil {
 			t.Errorf("mounted %s without its cover", src)
 		}
@@ -217,6 +222,9 @@ func (f *fakeHide) install(t *testing.T) {
 	}
 	sbxUmount = func(s, src, target string) error {
 		f.calls = append(f.calls, "umount "+s+" "+target)
+		if f.umountFail {
+			return errors.New("not a dynamic mount")
+		}
 		for i, m := range f.mounts {
 			if m.Target == target {
 				f.mounts = append(f.mounts[:i], f.mounts[i+1:]...)
@@ -250,6 +258,22 @@ func (f *fakeHide) install(t *testing.T) {
 			return []string{"HIDDEN.txt"}, nil
 		}
 		return []string{"secret.txt"}, nil
+	}
+}
+
+// create puts the covers of createCovers into the mount table, as `sbx create` does.
+func (f *fakeHide) create(t *testing.T, hide ...hidePath) {
+	t.Helper()
+	specs, err := createCovers("app.claude", hide, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, spec := range specs {
+		src, target, ro, err := parseMountSpec(spec)
+		if err != nil || !ro || !fileExists(filepath.Join(src, "HIDDEN.txt")) {
+			t.Fatalf("cover spec %q: %v", spec, err)
+		}
+		f.mounts = append(f.mounts, sbxMountInfo{Target: target, Source: "host[/c/u/sbxup/hide/" + filepath.Base(src) + "]", FSType: "virtiofs"})
 	}
 }
 
@@ -320,8 +344,8 @@ func TestApplyHideLifecycle(t *testing.T) {
 		return strings.Join(f.calls, "; ")
 	}
 
-	// A new sandbox: start, cover, cover /mnt/host which the first cover brought, check both, sudo, notice.
-	if got := call([]hidePath{hp("dev")}, true); got != "start app.claude; mount app.claude /w/app/dev; "+
+	// A sandbox without covers from the create: start, look, cover, cover /mnt/host which the first cover brought, check both, sudo, notice.
+	if got := call([]hidePath{hp("dev")}, true); got != "start app.claude; findmnt app.claude; mount app.claude /w/app/dev; "+
 		"findmnt app.claude; mount app.claude /mnt/host/w/app/dev; findmnt app.claude; "+
 		"ls /w/app/dev; ls /mnt/host/w/app/dev; sudo app.claude; exec app.claude" {
 		t.Fatalf("new sandbox: %s", got)
@@ -336,7 +360,7 @@ func TestApplyHideLifecycle(t *testing.T) {
 	}
 
 	// A new entry: covered on both paths; sudo is already gone.
-	if got := call([]hidePath{hp("dev"), hp("secrets")}, false); got != "start app.claude; mount app.claude /w/app/secrets; "+
+	if got := call([]hidePath{hp("dev"), hp("secrets")}, false); got != "start app.claude; findmnt app.claude; mount app.claude /w/app/secrets; "+
 		"findmnt app.claude; mount app.claude /mnt/host/w/app/secrets; findmnt app.claude; "+
 		"ls /w/app/dev; ls /mnt/host/w/app/dev; ls /w/app/secrets; ls /mnt/host/w/app/secrets; exec app.claude" {
 		t.Fatalf("adding secrets: %s", got)
@@ -367,6 +391,73 @@ func TestApplyHideLifecycle(t *testing.T) {
 	// From then on nothing changes and nothing is called.
 	if got := call(nil, false); got != "" {
 		t.Fatalf("after dropping all: %s", got)
+	}
+}
+
+// TestApplyHideCoversFromCreate is sbx 0.57 as seen on a host: covers passed to `sbx create` are in place, no
+// /mnt/host, and `sbx mount` inside the workspace is refused.
+func TestApplyHideCoversFromCreate(t *testing.T) {
+	f := &fakeHide{refuseNested: true}
+	f.install(t)
+	apply := func(hide []hidePath, fresh bool) (string, string, error) {
+		t.Helper()
+		var err error
+		f.calls = nil
+		out := capture(t, func() { err = applyHide("app.claude", hide, fresh, false) })
+		return strings.Join(f.calls, "; "), out, err
+	}
+	dev := []hidePath{hp("dev")}
+	f.create(t, dev...)
+	if got, _, err := apply(dev, true); err != nil || got != "start app.claude; findmnt app.claude; findmnt app.claude; "+
+		"ls /w/app/dev; sudo app.claude; exec app.claude" {
+		t.Fatalf("new sandbox: %s %v", got, err)
+	}
+	if rec := loadHideRecord("app.claude"); len(rec.Mounts) != 1 || !rec.Mounts[0].AtCreate {
+		t.Fatalf("record: %+v", rec)
+	}
+	if got, _, err := apply(dev, false); err != nil || got != "start app.claude; findmnt app.claude; ls /w/app/dev" {
+		t.Fatalf("resume: %s %v", got, err)
+	}
+
+	// A new entry cannot be covered in this sandbox: no start, and the way out is named.
+	_, _, err := apply([]hidePath{hp("dev"), hp("secrets")}, false)
+	if err == nil || !strings.Contains(err.Error(), "cannot hide secrets") || !strings.Contains(err.Error(), "sbx rm app.claude") {
+		t.Fatalf("adding an entry: %v", err)
+	}
+
+	// sbx will not take the cover away: it stays, recorded, and the message says how to get rid of it.
+	f.umountFail = true
+	_, out, err := apply(nil, false)
+	if err != nil || !strings.Contains(out, "sbx rm app.claude") || len(loadHideRecord("app.claude").Mounts) != 1 {
+		t.Fatalf("refused umount: %v\n%s", err, out)
+	}
+	// sbx takes it away: the source stays on disk, in case sbx still wants it at the next start.
+	f.umountFail = false
+	cover, _ := coverDir("app.claude", "/w/app/dev")
+	if _, _, err := apply(nil, false); err != nil || len(loadHideRecord("app.claude").Mounts) != 0 ||
+		!fileExists(filepath.Join(cover, "HIDDEN.txt")) {
+		t.Fatalf("umount: %v", err)
+	}
+}
+
+// TestApplyHideAfterInterruptedCreate: the sandbox was created with its covers, but sbxup stopped before
+// recording them.
+func TestApplyHideAfterInterruptedCreate(t *testing.T) {
+	f := &fakeHide{refuseNested: true}
+	f.install(t)
+	f.create(t, hp("dev"))
+	var err error
+	capture(t, func() { err = applyHide("app.claude", []hidePath{hp("dev")}, false, false) })
+	if err != nil || f.count("mount ") != 0 || f.count("sudo ") != 1 {
+		t.Fatalf("%v %v", f.calls, err)
+	}
+
+	// Created by an sbxup that did not pass covers (the failure this fixes): refused, with the way out.
+	f2 := &fakeHide{refuseNested: true}
+	f2.install(t)
+	capture(t, func() { err = applyHide("app.claude", []hidePath{hp("dev")}, false, false) })
+	if err == nil || !strings.Contains(err.Error(), "sbx rm app.claude") || f2.count("sudo ") != 0 {
+		t.Fatalf("%v %v", f2.calls, err)
 	}
 }
 
@@ -456,7 +547,15 @@ func TestApplyHideFailures(t *testing.T) {
 func TestApplyHideDryRun(t *testing.T) {
 	f := &fakeHide{}
 	f.install(t)
-	out := capture(t, func() { applyHide("app.claude", []hidePath{hp("dev")}, true, true) })
+	// A new sandbox: the cover is in the `sbx create` line, so there is no `sbx mount` line.
+	specs, err := createCovers("app.claude", []hidePath{hp("dev")}, true)
+	if err != nil || len(specs) != 1 || !strings.HasSuffix(specs[0], ":/w/app/dev:ro") {
+		t.Fatalf("create covers: %v %v", specs, err)
+	}
+	if out := capture(t, func() { applyHide("app.claude", []hidePath{hp("dev")}, true, true) }); strings.Contains(out, "sbx mount") {
+		t.Fatalf("new sandbox:\n%s", out)
+	}
+	out := capture(t, func() { applyHide("app.claude", []hidePath{hp("dev")}, false, true) })
 	if len(f.calls) != 0 ||
 		!strings.Contains(out, "[dry-run] sbx exec app.claude true") ||
 		!strings.Contains(out, ":/w/app/dev:ro") ||

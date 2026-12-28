@@ -279,7 +279,7 @@ hide:
 
 - **Default.** Without the key, sbxup hides `dev` when the project has one. `hide: []` hides nothing.
 - **How.** `sbx` cannot leave part of a workspace out, so sbxup covers each directory with a read-only
-  `sbx mount` of its own empty directory (`~/.config/sbxup/hide/`, `%APPDATA%\sbxup\hide\` on Windows,
+  mount of its own directory (part of `sbx create` for a new sandbox; `~/.config/sbxup/hide/`, `%APPDATA%\sbxup\hide\` on Windows,
   `~/Library/Application Support/sbxup/hide/` on macOS) before the agent starts. A directory that does not
   exist yet is covered too (`sbx` creates it, empty, on the host). `sbx` can show the same directory at more
   than one path (a dynamic mount brings `/mnt/host` with the whole workspace), so sbxup covers every path it
@@ -291,7 +291,8 @@ hide:
 - **Entries** are paths relative to the project: no `..`, no absolute paths, no patterns, and none that
   overlaps `cache`, a `mounts` entry or another entry. A failed cover or `sudo` removal stops the start.
 - **Changes apply to an existing sandbox** on its next start: a new entry is covered, a removed one is
-  uncovered.
+  uncovered. Newer `sbx` (seen on 0.57) refuses to cover a project directory in an existing sandbox; sbxup
+  then does not start it and tells you to recreate it (`sbx stop <name>`, `sbx rm <name>`, new start).
 - **Not with clone mode.** `--clone` keeps the whole host repository readable at `/run/sandbox/source`,
   so `hide` and `clone` together are an error for now (set `hide: []` to use clone mode).
 - **Keep such directories git-ignored.** The cover hides them from the agent, not from git.
